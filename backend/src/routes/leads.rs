@@ -85,7 +85,8 @@ impl ListQuery {
 }
 
 const COMPANY_FILTER: &str = "from companies c where project_id = $1
-       and ($2::uuid is null or segment_id = $2)
+       and ($2::uuid is null or c.segment_id = $2 or exists (
+           select 1 from outreach_list_companies m where m.segment_id = $2 and m.company_id = c.id))
        and ($3::text is null or status = $3)
        and ($4::text is null or name ilike $4 or domain::text ilike $4)
        and ($5::int2 is null or score >= $5)";
@@ -222,7 +223,8 @@ pub async fn lead_rows(db: &PgPool, ids: &[Uuid]) -> AppResult<Vec<LeadRow>> {
 fn lead_filter() -> String {
     format!(
         "where l.project_id = $1
-           and ($2::uuid is null or l.segment_id = $2)
+           and ($2::uuid is null or l.segment_id = $2 or exists (
+               select 1 from outreach_list_leads m where m.segment_id = $2 and m.lead_id = l.id))
            and ($3::text is null or l.status = $3)
            and ($4::text is null or l.full_name ilike $4 or l.email::text ilike $4
                 or l.company_name ilike $4 or l.title ilike $4)

@@ -96,7 +96,10 @@ pub async fn protect_test_api(State(state): State<AppState>, request: Request, n
     } else {
         let (mut parts, body) = request.into_parts();
         match Auth::from_request_parts(&mut parts, &state).await {
-            Ok(_) => next.run(Request::from_parts(parts, body)).await,
+            Ok(auth) => {
+                parts.extensions.insert(auth);
+                next.run(Request::from_parts(parts, body)).await
+            }
             Err(error) => error.into_response(),
         }
     };

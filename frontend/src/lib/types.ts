@@ -995,6 +995,7 @@ export interface HourStats extends ReplyCounts {
 }
 
 export interface SegmentWithStats extends Segment {
+  outreach_list: boolean;
   companies: number;
   leads: number;
   sent: number;

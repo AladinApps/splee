@@ -47,7 +47,8 @@ export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/se
   const router = useRouter();
   const { data: segment, error, mutate } = useSWR<SegmentWithStats>(`/segments/${segId}`, fetcher);
   const { runs } = useProjectRuns(projectId);
-  const [tab, setTab] = useState<Tab>("details");
+  const [selectedTab, setSelectedTab] = useState<Tab | null>(null);
+  const tab = selectedTab ?? (segment?.outreach_list ? "leads" : "details");
 
   const run = runs?.find((r) => r.input.segment_id === segId && isActive(r)) ?? null;
 
@@ -87,7 +88,7 @@ export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/se
         }
         description={
           <span className="flex flex-wrap items-center gap-4">
-            <SegmentStatusDot status={segment.status} />
+            {segment.outreach_list ? <span>Importierte Liste</span> : <SegmentStatusDot status={segment.status} />}
             {/* Size and fit stay 0 until research estimates them, as on a campaign made by hand. A real 0 wouldn't tell anyone much. */}
             {segment.est_size > 0 && <span className="tabular-nums">~{compact(segment.est_size)} companies</span>}
             {segment.fit_score > 0 && (
@@ -98,7 +99,7 @@ export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/se
           </span>
         }
         actions={
-          <>
+          !segment.outreach_list && <>
             <Button variant="ghost" size="icon" className="size-10" onClick={remove} aria-label="Delete campaign">
               <Trash2 className="size-4" />
             </Button>
@@ -130,18 +131,18 @@ export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/se
           <SendStateCard projectId={projectId} segmentId={segId} />
         )}
         {segment.sent > 0 && <Results segment={segment} />}
-        {process.env.NEXT_PUBLIC_SOURCE_URL && <OutreachHistory segmentId={segId} />}
-        {segment.archived_at ? (
+        {process.env.NEXT_PUBLIC_SOURCE_URL && !segment.outreach_list && <OutreachHistory segmentId={segId} />}
+        {!segment.outreach_list && (segment.archived_at ? (
           <Card className="p-4 text-sm text-pretty text-muted-foreground">
             Archived and paused. Its leads, emails and results stay here. Unarchive it to find people, write emails or send again.
           </Card>
         ) : (
           <Pipeline segment={segment} busy={!!run} />
-        )}
+        ))}
         {segment.replies > 0 && <InsightsCard segment={segment} />}
         <Tabs
           value={tab}
-          onChange={setTab}
+          onChange={setSelectedTab}
           options={[
             { value: "details", label: "Details" },
             { value: "companies", label: `Companies ${num(segment.companies)}` },
@@ -153,7 +154,10 @@ export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/se
         />
         {/* Keyed on the content so the form picks up fields the agent fills in after "Describe it". Hidden rather than
             unmounted on the other tabs, so a look at the leads doesn't throw away unsaved edits. */}
-        <div hidden={tab !== "details"} className="flex flex-col gap-4">
+        {segment.outreach_list && tab === "details" && (
+          <Card className="p-4 whitespace-pre-wrap">{segment.description || "Importierte AladinOutreach-Liste"}</Card>
+        )}
+        {!segment.outreach_list && <div hidden={tab !== "details"} className="flex flex-col gap-4">
           <ImportedSequence segmentId={segId} />
           <MyCopyCard scope={{ kind: "campaign", segmentId: segId }} />
           <AbTestCard segmentId={segId} />
@@ -166,7 +170,7 @@ export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/se
           <TrackingCard segment={segment} />
           <LeadPagesCard segment={segment} />
           <SegmentEditor key={editorKey(segment)} segment={segment} />
-        </div>
+        </div>}
         {tab === "companies" && <CompaniesTable projectId={projectId} segmentId={segId} />}
         {tab === "leads" && <LeadsView projectId={projectId} segmentId={segId} />}
         {tab === "emails" && <EmailsView projectId={projectId} segmentId={segId} />}

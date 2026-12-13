@@ -108,7 +108,7 @@ mod youtube;
 use std::sync::Arc;
 
 use axum::Router;
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tokio::sync::broadcast;
 use tower_http::trace::TraceLayer;
 use tracing_subscriber::EnvFilter;
@@ -136,11 +136,22 @@ async fn main() -> anyhow::Result<()> {
 
     let cfg = Config::from_env()?;
     let managed = cfg.supabase.is_some();
-    let db = PgPoolOptions::new().max_connections(if managed { 4 } else { 20 }).connect(&cfg.database_url).await?;
-    if std::env::var("SPLEE_SKIP_MIGRATIONS").as_deref() != Ok("true") {
+    let migrate_only = std::env::var("SPLEE_MIGRATE_ONLY").as_deref() == Ok("true");
+    let options: PgConnectOptions = cfg.database_url.parse()?;
+    let transaction_pool = managed && options.get_port() == 6543;
+    anyhow::ensure!(!transaction_pool || !migrate_only, "Apply migrations through the Supabase session pooler");
+    let db = if transaction_pool {
+        PgPoolOptions::new()
+            .max_connections(2)
+            .idle_timeout(std::time::Duration::from_secs(30))
+            .connect_lazy_with(options.statement_cache_capacity(0))
+    } else {
+        PgPoolOptions::new().max_connections(if managed { 4 } else { 20 }).connect_with(options).await?
+    };
+    if !transaction_pool && std::env::var("SPLEE_SKIP_MIGRATIONS").as_deref() != Ok("true") {
         sqlx::migrate!().run(&db).await?;
     }
-    if std::env::var("SPLEE_MIGRATE_ONLY").as_deref() == Ok("true") {
+    if migrate_only {
         return Ok(());
     }
     anyhow::ensure!(!managed || command.is_none(), "Use Supabase to administer test accounts");

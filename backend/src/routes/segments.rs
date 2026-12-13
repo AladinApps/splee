@@ -41,6 +41,7 @@ pub struct SegmentWithStats {
     #[serde(flatten)]
     #[sqlx(flatten)]
     pub segment: Segment,
+    pub outreach_list: bool,
     pub companies: i64,
     pub leads: i64,
     pub sent: i64,
@@ -59,8 +60,11 @@ pub struct SegmentWithStats {
 pub async fn with_stats(db: &PgPool, project_id: Uuid, segment_id: Option<Uuid>, archived: Archived) -> AppResult<Vec<SegmentWithStats>> {
     let mut rows = sqlx::query_as::<_, SegmentWithStats>(
         "select s.*,
-           (select count(*) from companies c where c.segment_id = s.id) as companies,
-           (select count(*) from leads l where l.segment_id = s.id) as leads,
+           coalesce(s.imported_from = 'aladinoutreach' and s.imported_id like 'list:%', false) as outreach_list,
+           (select count(*) from companies c where c.project_id = s.project_id and (c.segment_id = s.id
+             or exists (select 1 from outreach_list_companies m where m.segment_id = s.id and m.company_id = c.id))) as companies,
+           (select count(*) from leads l where l.project_id = s.project_id and (l.segment_id = s.id
+             or exists (select 1 from outreach_list_leads m where m.segment_id = s.id and m.lead_id = l.id))) as leads,
            (select count(*) from email_messages e
              where e.segment_id = s.id and e.direction = 'outbound' and e.status = 'sent') as sent,
            (select count(*) from leads l where l.segment_id = s.id and l.last_contacted_at is not null) as contacted,

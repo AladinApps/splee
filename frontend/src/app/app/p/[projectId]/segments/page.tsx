@@ -120,7 +120,7 @@ function SegmentCard({ projectId, segment: s }: { projectId: string; segment: Se
           <div className="min-w-0 flex-1">
             <p className="line-clamp-2 font-medium">{s.name}</p>
             <div className="mt-0.5 flex items-center gap-3">
-              <SegmentStatusDot status={s.status} />
+              {s.outreach_list ? <span className="text-sm text-muted-foreground">Importierte Liste</span> : <SegmentStatusDot status={s.status} />}
               {/* Size and fit stay 0 until research estimates them, as on a campaign made by hand. A real 0 wouldn't tell anyone much. */}
               {s.est_size > 0 && <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">~{compact(s.est_size)} companies</span>}
             </div>
@@ -136,7 +136,7 @@ function SegmentCard({ projectId, segment: s }: { projectId: string; segment: Se
               <FitScore value={s.fit_score} />
             </>
           )}
-          <div className="ml-auto">{s.archived_at ? <ArchiveToggle segment={s} /> : <SegmentToggle segment={s} />}</div>
+          {!s.outreach_list && <div className="ml-auto">{s.archived_at ? <ArchiveToggle segment={s} /> : <SegmentToggle segment={s} />}</div>}
         </div>
         <dl className="mt-auto grid grid-cols-3 gap-x-3 gap-y-2 border-t border-border pt-3 text-sm">
           {stats.map((st) => (

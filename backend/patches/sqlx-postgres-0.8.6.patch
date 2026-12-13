@@ -1,0 +1,21 @@
+--- executor.rs
++++ executor.rs
+@@ -30 +30 @@
+-    let id = if persistent {
++    let id = if persistent && conn.inner.cache_statement.is_enabled() {
+@@ -85,0 +86 @@
++        let cached_types = conn.inner.cache_type_info.len();
+@@ -92,0 +94,13 @@
++
++        // Catalog queries for uncached types can replace the unnamed statement.
++        if id == StatementId::UNNAMED && conn.inner.cache_type_info.len() != cached_types {
++            conn.inner.stream.write_msg(Parse {
++                param_types: &param_types,
++                query: sql,
++                statement: id,
++            })?;
++            conn.write_sync();
++            conn.inner.stream.flush().await?;
++            conn.inner.stream.recv_expect::<ParseComplete>().await?;
++            conn.recv_ready_for_query().await?;
++        }
