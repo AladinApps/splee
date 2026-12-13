@@ -103,6 +103,7 @@ mod verify;
 mod visitors;
 mod waterfall;
 mod webauthn;
+mod workflows;
 mod youtube;
 
 use std::sync::Arc;
@@ -219,6 +220,7 @@ async fn main() -> anyhow::Result<()> {
         ads::spawn_worker(state.clone());
         sheets::spawn_worker(state.clone());
         exports::spawn_worker(state.clone());
+        workflows::engine::spawn(state.clone());
     }
 
     let mut app = Router::new()

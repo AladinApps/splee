@@ -16,6 +16,9 @@ use crate::state::AppState;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/pipeline", get(board).put(save_stages))
+        .route("/pipelines", get(pipelines).post(add_pipeline))
+        .route("/deal-stages", get(all_stages))
+        .route("/deals/{id}/activities", get(activities))
         .route("/deals", post(create))
         .route("/deals/{id}", get(get_deal).patch(update).delete(remove))
         .route("/deals/{id}/move", post(move_deal))
@@ -28,6 +31,7 @@ pub fn router() -> Router<AppState> {
 #[derive(Deserialize)]
 struct BoardQuery {
     project_id: Option<Uuid>,
+    pipeline_id: Option<Uuid>,
     /// Everyone's deals by default, or mine, unassigned or a member's id. See ownership::OwnerFilter.
     owner: Option<String>,
 }
@@ -37,14 +41,37 @@ async fn board(State(state): State<AppState>, auth: Auth, Query(q): Query<BoardQ
         auth.project(&state.db, project_id).await?;
     }
     let owner = OwnerFilter::parse(q.owner.as_deref(), Some(auth.user_id))?;
-    Ok(Json(deals::board(&state.db, auth.org_id, q.project_id, owner).await?))
+    Ok(Json(deals::board_for(&state.db, auth.org_id, q.project_id, owner, q.pipeline_id).await?))
 }
 
 /// Stages and the currency belong to the whole organization, so only admins change them, like the rest of its settings.
-async fn save_stages(State(state): State<AppState>, auth: Auth, Json(body): Json<PipelineBody>) -> AppResult<Json<Board>> {
+async fn save_stages(State(state): State<AppState>, auth: Auth, Query(q): Query<BoardQuery>, Json(body): Json<PipelineBody>) -> AppResult<Json<Board>> {
     auth.require_admin()?;
-    deals::save_stages(&state, auth.org_id, body).await?;
-    Ok(Json(deals::board(&state.db, auth.org_id, None, OwnerFilter::Everyone).await?))
+    deals::save_pipeline_stages(&state, auth.org_id, body, q.pipeline_id).await?;
+    Ok(Json(deals::board_for(&state.db, auth.org_id, None, OwnerFilter::Everyone, q.pipeline_id).await?))
+}
+
+async fn pipelines(State(state): State<AppState>, auth: Auth) -> AppResult<Json<Vec<deals::NamedPipeline>>> {
+    Ok(Json(deals::pipelines(&state.db,auth.org_id).await?))
+}
+async fn all_stages(State(state): State<AppState>, auth: Auth) -> AppResult<Json<Vec<deals::Stage>>> {
+    Ok(Json(deals::stages(&state.db,auth.org_id).await?))
+}
+#[derive(Deserialize)]
+struct PipelineName { name: String }
+async fn add_pipeline(State(state): State<AppState>, auth: Auth, Json(body): Json<PipelineName>) -> AppResult<Json<deals::NamedPipeline>> {
+    auth.require_admin()?;
+    Ok(Json(deals::add_pipeline(&state.db,auth.org_id,&body.name).await?))
+}
+
+async fn activities(State(state): State<AppState>, auth: Auth, Path(id): Path<Uuid>) -> AppResult<Json<Vec<Value>>> {
+    let deal = deals::get(&state.db, auth.org_id,id).await?;
+    let events = sqlx::query_scalar("select jsonb_build_object('id',a.id,'kind',a.kind,'at',a.at,'detail',a.detail,
+       'stage',coalesce(st.name,'')) from deal_activity a
+       left join deal_stages st on st.id=coalesce(a.detail->>'to',a.detail->>'stage_id')::uuid
+       where a.deal_id=$1 order by a.at desc,a.id desc limit 200")
+       .bind(deal.id).fetch_all(&state.db).await?;
+    Ok(Json(events))
 }
 
 async fn create(State(state): State<AppState>, auth: Auth, Json(body): Json<NewDeal>) -> AppResult<Json<Deal>> {

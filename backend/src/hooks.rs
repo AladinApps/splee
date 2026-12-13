@@ -361,7 +361,8 @@ async fn record_row(db: &sqlx::PgPool, table: &str, column: &str, project_id: Uu
 pub const LEAD_ERASED: &str = "lead_erased";
 
 /// The lead events a project's webhook can subscribe to. Keep in sync with EVENTS on the integrations page.
-pub const EVENTS: [&str; 18] = [
+pub const EVENTS: [&str; 19] = [
+    "workflow.step",
     "hot_lead",
     "lead_replied",
     "meeting_booked",

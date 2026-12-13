@@ -155,11 +155,15 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(body): Json<UpdateBody>,
 ) -> AppResult<Json<EmailRow>> {
-    Ok(Json(update_one(&state.db, auth.org_id, id, body).await?))
+    Ok(Json(update_one_as(&state.db, auth.org_id, Some(auth.user_id), id, body).await?))
 }
 
 /// Edits, approves or cancels an outbound email that hasn't gone out. Any member of the organization may.
 pub(crate) async fn update_one(db: &PgPool, org_id: Uuid, id: Uuid, body: UpdateBody) -> AppResult<EmailRow> {
+    update_one_as(db, org_id, None, id, body).await
+}
+
+pub(crate) async fn update_one_as(db: &PgPool, org_id: Uuid, user: Option<Uuid>, id: Uuid, body: UpdateBody) -> AppResult<EmailRow> {
     let row = load(db, id, org_id).await?;
     if row.email.direction != "outbound" || !EDITABLE.contains(&row.email.status.as_str()) {
         return Err(AppError::BadRequest("This email was already sent and can't be changed".into()));
@@ -168,6 +172,13 @@ pub(crate) async fn update_one(db: &PgPool, org_id: Uuid, id: Uuid, body: Update
         util_input::one_of("status", status, &["approved", "cancelled"])?;
     }
     let mut tx = db.begin().await?;
+    if body.status.as_deref() == Some("approved") {
+        let reviewer: Option<Uuid> = sqlx::query_scalar("select workflow_reviewer_id from email_messages where id=$1 for update")
+            .bind(id).fetch_one(&mut *tx).await?;
+        if reviewer.is_some() && reviewer != user {
+            return Err(AppError::Forbidden("The assigned workflow reviewer must approve this email.".into()));
+        }
+    }
     let changed = sqlx::query(
         "update email_messages set
            -- An edit keeps the draft out of the review window, since someone has looked at it.
@@ -175,11 +186,13 @@ pub(crate) async fn update_one(db: &PgPool, org_id: Uuid, id: Uuid, body: Update
            subject = coalesce($2, subject),
            body = coalesce($3, body),
            -- The window may have approved it while this edit waited for the row. The edit puts it back to wait for a person.
-           status = case when $4 is null and approved_via = 'review_window' and status = 'approved'
+           status = case when $4 is null and ((approved_via = 'review_window' and status = 'approved')
+                              or (workflow_enrollment_id is not null and status in ('approved','scheduled')))
                               and (($2 is not null and $2 is distinct from subject) or ($3 is not null and $3 is distinct from body)) then 'draft'
                          else coalesce($4, status) end,
            approved_via = case when $4 = 'approved' then 'person'
-                               when $4 is null and approved_via = 'review_window' and status = 'approved'
+                               when $4 is null and ((approved_via = 'review_window' and status = 'approved')
+                                    or (workflow_enrollment_id is not null and status in ('approved','scheduled')))
                                     and (($2 is not null and $2 is distinct from subject) or ($3 is not null and $3 is distinct from body)) then null
                                else approved_via end,
            scheduled_for = case when $4 = 'approved' then coalesce(scheduled_for, now()) else scheduled_for end,

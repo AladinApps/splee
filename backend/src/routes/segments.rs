@@ -348,6 +348,9 @@ pub(super) async fn duplicate(db: &PgPool, segment: &Segment) -> AppResult<Segme
     .bind(copy.id)
     .execute(&mut *tx)
     .await?;
+    sqlx::query("insert into campaign_workflows(segment_id, graph)
+        select $2, graph from campaign_workflows where segment_id=$1")
+        .bind(segment.id).bind(copy.id).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(copy)
 }
@@ -785,7 +788,8 @@ pub(super) async fn launch(db: &PgPool, who: impl Into<Who>, segment: &Segment) 
     let lead_ids: Vec<Uuid> = sqlx::query_scalar(
         "update email_messages set status = 'approved', approved_via = 'person',
            scheduled_for = case when kind = 'follow_up' then coalesce(scheduled_for, now()) else now() end
-         where segment_id = $1 and kind in ('initial', 'follow_up') and status = 'draft' returning lead_id",
+         where segment_id = $1 and kind in ('initial', 'follow_up') and status = 'draft'
+           and workflow_enrollment_id is null returning lead_id",
     )
     .bind(segment.id)
     .fetch_all(&mut *tx)
@@ -814,6 +818,8 @@ async fn pause(State(state): State<AppState>, auth: Auth, Path(id): Path<Uuid>) 
 pub(super) async fn hold(db: &PgPool, who: impl Into<Who>, segment: &Segment) -> AppResult<()> {
     let mut tx = db.begin().await?;
     sqlx::query(&format!("update segments set status = 'paused', {CANCEL_PAUSE} where id = $1")).bind(segment.id).execute(&mut *tx).await?;
+    sqlx::query("update campaign_workflows set paused=true,updated_at=now() where segment_id=$1 and not paused")
+        .bind(segment.id).execute(&mut *tx).await?;
     // Manual and auto replies are answers to real people, so pausing a campaign leaves them queued.
     let lead_ids: Vec<Uuid> = sqlx::query_scalar(
         "update email_messages set status = 'draft', approved_via = null

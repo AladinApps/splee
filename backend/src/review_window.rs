@@ -10,6 +10,7 @@ use sqlx::PgPool;
 /// The drafts the window covers, over `email_messages e`, `project_settings ps` and `segments s`. The Emails page and the Slack
 /// digest say when each one sends with SENDS_AT, so this is the one place that decides it.
 const COVERED: &str = "e.direction = 'outbound' and e.kind in ('initial', 'follow_up') and e.status = 'draft' and e.edited_at is null
+       and e.workflow_enrollment_id is null
        and ps.review_window_hours is not null and not ps.paused and s.status in ('working', 'scaling')
        and s.archived_at is null";
 

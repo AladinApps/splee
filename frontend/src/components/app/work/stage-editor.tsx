@@ -21,7 +21,7 @@ type Removed = Row & { id: string; moveTo: string };
 const AUTO_HINT = { hot: "Hot replies open a deal here", booked: "Booked meetings move deals here" };
 
 /** Renames, reorders, adds and removes stages, and sets the currency, in one save. */
-export function StageEditor({ pipeline, onClose, onSaved }: { pipeline: Pipeline; onClose: () => void; onSaved: (p: Pipeline) => void }) {
+export function StageEditor({ pipeline, pipelineId, onClose, onSaved }: { pipeline: Pipeline; pipelineId?: string; onClose: () => void; onSaved: (p: Pipeline) => void }) {
   const [rows, setRows] = useState<Row[]>(() => pipeline.stages.map((s) => ({ ...s, key: s.id })));
   const [removed, setRemoved] = useState<Removed[]>([]);
   const [currency, setCurrency] = useState(pipeline.currency);
@@ -70,7 +70,7 @@ export function StageEditor({ pipeline, onClose, onSaved }: { pipeline: Pipeline
     e.preventDefault();
     setSaving(true);
     try {
-      const saved = await api<Pipeline>("/pipeline", {
+      const saved = await api<Pipeline>(pipelineId ? `/pipeline?pipeline_id=${encodeURIComponent(pipelineId)}` : "/pipeline", {
         method: "PUT",
         body: {
           currency,

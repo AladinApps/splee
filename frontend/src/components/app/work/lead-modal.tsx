@@ -1,5 +1,7 @@
 "use client";
 
+import { CrmProfile } from "./crm-profile";
+import { CrmActivity } from "./crm-activity";
 import { useEffect, useRef, useState } from "react";
 import { Briefcase, CalendarCheck, Eye, ExternalLink, Languages, Link2, Mail, MapPin, MousePointerClick, Pencil, Smartphone, Trash2, UserRoundCheck } from "lucide-react";
 import useSWR, { useSWRConfig } from "swr";
@@ -272,6 +274,11 @@ function LeadBody({ leadId, onClose, openLead }: { leadId: string; onClose: () =
       <div>
         <MicroLabel className="mb-2">Notes</MicroLabel>
         <LeadNotes key={lead.id} lead={lead} onSaved={() => mutateAll((k) => typeof k === "string" && (k.includes("/leads") || k.startsWith("/inbox")))} />
+        <CrmProfile leadId={lead.id} />
+        <details className="rounded border p-3 text-sm">
+          <summary className="cursor-pointer font-medium">Kontaktverlauf</summary>
+          <CrmActivity id={lead.id} />
+        </details>
       </div>
 
       <div>

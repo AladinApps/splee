@@ -4,7 +4,7 @@ import { Fragment, useState } from "react";
 import { Building2 } from "lucide-react";
 import useSWR from "swr";
 import { Button } from "@/components/ui/button";
-import { Badge, Card, EmptyState, Favicon } from "@/components/ui/misc";
+import { Badge, Card, EmptyState, Favicon, Modal } from "@/components/ui/misc";
 import { api, qs } from "@/lib/api";
 import type { Company, CompanyRow, Paginated } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -16,6 +16,8 @@ import { SearchField } from "./search-field";
 import { TechBadges, useTech } from "./tech";
 import { FitScore } from "./status";
 import { ScoreButton, ScoreFilter, ScoreHeader, ScoreReasons } from "./score";
+import { CrmActivity } from "./crm-activity";
+import { LeadModal } from "./lead-modal";
 
 const STATUS_LABEL: Record<Company["status"], string> = {
   new: "New",
@@ -46,6 +48,8 @@ export function CompaniesTable({ projectId, segmentId }: { projectId: string; se
   const [page, setPage] = useState(1);
   // The company whose score reasons show under its row.
   const [why, setWhy] = useState<string | null>(null);
+  const [history, setHistory] = useState<CompanyRow | null>(null);
+  const [lead, setLead] = useState<string | null>(null);
   const query = useDebounced(q);
   const key = `/projects/${projectId}/companies${qs({ segment_id: segmentId, q: query, min_score: minScore, sort, page, per_page: PER_PAGE })}`;
   const { data, error, mutate } = useSWR<Paginated<CompanyRow>>(key, fetcher, { keepPreviousData: true });
@@ -139,6 +143,7 @@ export function CompaniesTable({ projectId, segmentId }: { projectId: string; se
                               <span className="block truncate text-xs text-muted-foreground">{c.domain}</span>
                             </span>
                           </a>
+                          <Button variant="link" size="sm" onClick={() => setHistory(c)}>Aktivitäten</Button>
                           <HiringBadge roles={c.hiring} className="mt-1 pl-6" />
                           <NewsBadge news={c.news} className="mt-1 pl-6" />
                           <TechBadges techs={c.tech} picks={tech?.picks ?? []} className="mt-1 pl-6" />
@@ -179,6 +184,10 @@ export function CompaniesTable({ projectId, segmentId }: { projectId: string; se
           <Pager page={page} total={data.total} onChange={setPage} />
         </>
       )}
+      {history && !lead && <Modal open onClose={() => setHistory(null)} title={history.name || history.domain}>
+        <CrmActivity company id={history.id} onLead={setLead} />
+      </Modal>}
+      {lead && <LeadModal leadId={lead} onClose={() => setLead(null)} />}
     </Card>
   );
 }

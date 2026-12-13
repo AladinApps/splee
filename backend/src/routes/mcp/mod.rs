@@ -128,7 +128,7 @@ async fn answer(state: &AppState, auth: &ApiKeyAuth, headers: &HeaderMap, body: 
     let outcome = match method {
         "initialize" => Ok(initialize(&params)),
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tools() })),
+        "tools/list" => Ok(json!({ "tools": exposed_tools(state) })),
         "tools/call" => call_tool(state, auth, &params).await,
         _ => Err((-32601, format!("Unknown method {method}"))),
     };
@@ -242,7 +242,7 @@ async fn stateless(state: &AppState, auth: &ApiKeyAuth, headers: &HeaderMap, mes
             "ttlMs": CACHE_MS,
             "cacheScope": "private",
         }),
-        "tools/list" => json!({ "tools": tools(), "ttlMs": CACHE_MS, "cacheScope": "private" }),
+        "tools/list" => json!({ "tools": exposed_tools(state), "ttlMs": CACHE_MS, "cacheScope": "private" }),
         "tools/call" => match call_tool(state, auth, params).await {
             Ok(result) => result,
             Err((code, text)) => return refuse(StatusCode::OK, code, &text),
@@ -256,11 +256,26 @@ async fn stateless(state: &AppState, auth: &ApiKeyAuth, headers: &HeaderMap, mes
 
 async fn call_tool(state: &AppState, auth: &ApiKeyAuth, params: &Value) -> Result<Value, (i64, String)> {
     let name = params["name"].as_str().unwrap_or_default();
+    if state.cfg.supabase.is_some() && !managed_tool(name) {
+        return Err((-32602, format!("Unknown tool {name}")));
+    }
     let args = Some(&params["arguments"]).filter(|a| a.is_object()).cloned().unwrap_or_else(|| json!({}));
     let Some((text, is_error)) = call(state, auth.clone(), name, args).await else {
         return Err((-32602, format!("Unknown tool {name}")));
     };
     Ok(json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
+}
+
+fn managed_tool(name: &str) -> bool {
+    matches!(name, "list_projects" | "list_campaigns" | "list_lead_lists" | "get_campaign_workflow" | "get_workflow_report")
+}
+
+fn exposed_tools(state: &AppState) -> Vec<Value> {
+    let mut list = tools();
+    if state.cfg.supabase.is_some() {
+        list.retain(|tool| tool["name"].as_str().is_some_and(managed_tool));
+    }
+    list
 }
 
 /// Runs a tool for the organization, as the text the model reads and whether it failed. None for a tool that doesn't exist.

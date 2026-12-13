@@ -14,6 +14,7 @@ import { SOURCE_URL } from "@/lib/source";
 import type { ProjectSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { keepLoadedOnError } from "@/hooks/keep-loaded";
+import { useAppLanguage } from "@/hooks/use-app-language";
 import { fetcher, useMe } from "@/hooks/use-me";
 import { AskSplee } from "./ask-splee";
 import { IncomingCalls } from "./incoming-calls";
@@ -26,6 +27,7 @@ const LAST_PROJECT_KEY = "splee:last-project";
 const swrConfig = { use: [keepLoadedOnError] };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const { language, english, setEnglish, label } = useAppLanguage();
   const router = useRouter();
   const pathname = usePathname();
   const params = useParams<{ projectId?: string; segId?: string; questionnaireId?: string }>();
@@ -51,6 +53,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // A push subscription someone else made in this browser stops here, before it brings this person their leads.
   const userId = me?.user.id;
+  useEffect(() => {
+    const previous = document.documentElement.lang;
+    document.documentElement.lang = language;
+    return () => { document.documentElement.lang = previous; };
+  }, [language]);
   useEffect(() => {
     if (userId) void keepPushFor(userId);
   }, [userId]);
@@ -114,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     params.projectId ?? (projects ? (projects.find((p) => p.id === lastProject)?.id ?? projects[0]?.id ?? null) : lastProject);
   const project = projects?.find((p) => p.id === projectId);
   const item = detail.error ? undefined : detail.data?.name;
-  const pageTitle = (item ? `${item} · ` : "") + titleFor(pathname, projectId, project);
+  const pageTitle = (item ? `${item} · ` : "") + titleFor(pathname, projectId, label, project);
 
   const logout = async () => {
     await dropPushHere();
@@ -142,10 +149,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }}
         className="fixed top-3 left-3 z-50 -translate-y-24 rounded-lg bg-card px-3 py-2 text-sm font-medium shadow-pop focus:translate-y-0 focus-visible:outline-2 focus-visible:outline-brand-600"
       >
-        Skip to content
+        {label("Skip to content")}
       </a>
       <header inert={menuOpen} className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background px-4 lg:hidden">
-        <button ref={openRef} onClick={() => setMenuPath(pathname)} className="-ml-1.5 rounded-md p-1.5 hover:bg-accent" aria-label="Open menu">
+        <button ref={openRef} onClick={() => setMenuPath(pathname)} className="-ml-1.5 rounded-md p-1.5 hover:bg-accent" aria-label={label("Open menu")}>
           <Menu className="size-5" />
         </button>
         <Logo href="/app" className="text-lg" />
@@ -161,7 +168,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         <div className="flex items-center justify-between px-4 pt-4 pb-3">
           <Logo href="/app" className="text-lg" />
-          <button ref={closeRef} onClick={() => setMenuPath(null)} className="rounded-md p-1 text-muted-foreground hover:bg-accent lg:hidden" aria-label="Close menu">
+          <button ref={closeRef} onClick={() => setMenuPath(null)} className="rounded-md p-1 text-muted-foreground hover:bg-accent lg:hidden" aria-label={label("Close menu")}>
             <X className="size-4" />
           </button>
         </div>
@@ -181,7 +188,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {projectId &&
             projectNav.map((group) => (
               <div key={group.title} className="mt-4">
-                <p className="px-2 pb-1 font-mono text-[11px] tracking-wide text-muted-foreground uppercase">{group.title}</p>
+                <p className="px-2 pb-1 font-mono text-[11px] tracking-wide text-muted-foreground uppercase">{label(group.title)}</p>
                 {group.items.map((item) => {
                   const href = item.href(projectId);
                   const active = href === `/app/p/${projectId}` ? pathname === href : pathname.startsWith(href);
@@ -192,7 +199,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ))}
 
           <div className="mt-4">
-            <p className="px-2 pb-1 font-mono text-[11px] tracking-wide text-muted-foreground uppercase">All projects</p>
+            <p className="px-2 pb-1 font-mono text-[11px] tracking-wide text-muted-foreground uppercase">{label("All projects")}</p>
             <NavLink href="/app/today" icon={Sun} label="Today" active={pathname === "/app/today"} />
             <NavLink href="/app/inbox" icon={Inbox} label="Inbox" active={pathname === "/app/inbox"} count={<Count {...needsReply()} />} />
             <NavLink href="/app/emails" icon={Mail} label="Emails" active={pathname === "/app/emails"} />
@@ -211,6 +218,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <div className="border-t border-border p-3">
+          <button type="button" className="w-full rounded-lg px-2 py-1.5 text-left text-sm hover:bg-accent" onClick={() => setEnglish(!english)}>
+            {english ? "Deutsch" : "English"}
+          </button>
           <SupportChat inSidebar />
           <a
             href={SOURCE_URL}
@@ -218,14 +228,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             rel="noreferrer"
             className="flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
           >
-            Source code <ArrowUpRight className="size-3.5" />
+            {label("Source code")} <ArrowUpRight className="size-3.5" />
           </a>
           <div className="mt-1 flex items-center justify-between gap-2 px-2 py-1.5">
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{me.user.name || me.user.email}</p>
               <p className="text-xs text-muted-foreground"><Address email={me.user.email} /></p>
             </div>
-            <button onClick={logout} className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Sign out">
+            <button onClick={logout} className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label={label("Sign out")}>
               <LogOut className="size-4" />
             </button>
           </div>
@@ -253,7 +263,7 @@ const EXTRA_ORG_PAGES: Record<string, string> = {
   "/app/onboarding": "New project",
 };
 
-function titleFor(pathname: string, projectId: string | null, project?: ProjectSummary): string {
+function titleFor(pathname: string, projectId: string | null, translate: (label: string) => string, project?: ProjectSummary): string {
   if (projectId && pathname.startsWith(`/app/p/${projectId}`)) {
     const item = projectNav
       .flatMap((g) => g.items)
@@ -262,10 +272,10 @@ function titleFor(pathname: string, projectId: string | null, project?: ProjectS
         return href === `/app/p/${projectId}` ? pathname === href : pathname.startsWith(href);
       });
     const label = item?.label ?? EXTRA_PROJECT_PAGES[pathname.split("/")[4] ?? ""] ?? "Overview";
-    return `${label} · ${project?.name || project?.domain || "Splee"}`;
+    return `${translate(label)} · ${project?.name || project?.domain || "Splee"}`;
   }
   const label = orgNav.find((i) => pathname.startsWith(i.href))?.label ?? EXTRA_ORG_PAGES[pathname];
-  return label ? `${label} · Splee` : "Splee";
+  return label ? `${translate(label)} · Splee` : "Splee";
 }
 
 /**
@@ -289,6 +299,7 @@ function NavLink({
   active: boolean;
   count?: React.ReactNode;
 }) {
+  const { label: translate } = useAppLanguage();
   return (
     <Link
       href={href}
@@ -299,7 +310,7 @@ function NavLink({
       )}
     >
       <Icon className="size-4 shrink-0" />
-      {label}
+      {translate(label)}
       {count}
     </Link>
   );

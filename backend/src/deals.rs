@@ -37,6 +37,7 @@ const DEFAULT_STAGES: [(&str, &str, i32, Option<&str>); 6] = [
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct Stage {
     pub id: Uuid,
+    pub pipeline_id: Option<Uuid>,
     pub name: String,
     pub kind: String,
     pub position: i32,
@@ -46,7 +47,7 @@ pub struct Stage {
     pub deals: i64,
 }
 
-const STAGE_SELECT: &str = "select s.id, s.name, s.kind, s.position, s.probability, s.auto,
+const STAGE_SELECT: &str = "select s.id, s.pipeline_id, s.name, s.kind, s.position, s.probability, s.auto,
        (select count(*) from deals d where d.stage_id = s.id) as deals
      from deal_stages s where s.org_id = $1";
 
@@ -156,6 +157,11 @@ fn major_units<S: Serializer>(cents: &i64, s: S) -> Result<S::Ok, S::Error> {
 /// racing this one waits on the organization's row lock and then finds the flag set.
 pub async fn ensure_stages(db: &PgPool, org_id: Uuid) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
+    ensure_stages_in(&mut tx, org_id).await?;
+    tx.commit().await
+}
+
+pub async fn ensure_stages_in(tx: &mut sqlx::PgConnection, org_id: Uuid) -> sqlx::Result<()> {
     let fresh = sqlx::query("update organizations set pipeline_seeded = true where id = $1 and not pipeline_seeded").bind(org_id).execute(&mut *tx).await?;
     if fresh.rows_affected() == 1 {
         for (position, (name, kind, probability, auto)) in DEFAULT_STAGES.into_iter().enumerate() {
@@ -170,12 +176,12 @@ pub async fn ensure_stages(db: &PgPool, org_id: Uuid) -> sqlx::Result<()> {
                 .await?;
         }
     }
-    tx.commit().await
+    Ok(())
 }
 
 pub async fn stages(db: &PgPool, org_id: Uuid) -> sqlx::Result<Vec<Stage>> {
     ensure_stages(db, org_id).await?;
-    sqlx::query_as(&format!("{STAGE_SELECT} order by s.position")).bind(org_id).fetch_all(db).await
+    sqlx::query_as(&format!("{STAGE_SELECT} order by s.pipeline_id nulls first,s.position")).bind(org_id).fetch_all(db).await
 }
 
 async fn org_currency(db: &PgPool, org_id: Uuid) -> sqlx::Result<String> {
@@ -278,7 +284,12 @@ pub struct Forecast {
 }
 
 /// "This month" is the calendar month in UTC. `owner` narrows it like the board, so Mine adds up only your deals.
+#[cfg(test)]
 pub async fn forecast(db: &PgPool, org_id: Uuid, project_id: Option<Uuid>, owner: OwnerFilter) -> sqlx::Result<Forecast> {
+    forecast_for(db, org_id, project_id, owner, None).await
+}
+
+async fn forecast_for(db: &PgPool, org_id: Uuid, project_id: Option<Uuid>, owner: OwnerFilter, pipeline: Option<Option<Uuid>>) -> sqlx::Result<Forecast> {
     let amounts = sqlx::query_as(&format!(
         "select d.currency,
            coalesce(sum(d.value_cents) filter (where d.status = 'open'), 0)::bigint as open,
@@ -286,6 +297,7 @@ pub async fn forecast(db: &PgPool, org_id: Uuid, project_id: Option<Uuid>, owner
            coalesce(sum(d.value_cents) filter (where d.status = 'won' and d.closed_at >= date_trunc('month', now())), 0)::bigint as won_this_month
          from deals d join deal_stages s on s.id = d.stage_id join leads l on l.id = d.lead_id
          where d.org_id = $1 and ($2::uuid is null or d.project_id = $2) and {}
+           and (not $5 or s.pipeline_id is not distinct from $6::uuid)
          group by d.currency
          order by d.currency = (select currency from organizations where id = $1) desc, d.currency",
         ownership::sql("l", 3, 4)
@@ -294,11 +306,13 @@ pub async fn forecast(db: &PgPool, org_id: Uuid, project_id: Option<Uuid>, owner
     .bind(project_id)
     .bind(owner.mode())
     .bind(owner.user())
+    .bind(pipeline.is_some())
+    .bind(pipeline.flatten())
     .fetch_all(db)
     .await?;
     let (won, lost): (i64, i64) = sqlx::query_as(&format!(
-        "select count(*) filter (where d.status = 'won'), count(*) filter (where d.status = 'lost') from deals d join leads l on l.id = d.lead_id
-         where d.org_id = $1 and ($2::uuid is null or d.project_id = $2) and d.closed_at > now() - make_interval(days => $3) and {}",
+        "select count(*) filter (where d.status = 'won'), count(*) filter (where d.status = 'lost') from deals d join leads l on l.id = d.lead_id join deal_stages s on s.id=d.stage_id
+         where d.org_id = $1 and ($2::uuid is null or d.project_id = $2) and d.closed_at > now() - make_interval(days => $3) and {} and (not $6 or s.pipeline_id is not distinct from $7::uuid)",
         ownership::sql("l", 4, 5)
     ))
     .bind(org_id)
@@ -306,6 +320,8 @@ pub async fn forecast(db: &PgPool, org_id: Uuid, project_id: Option<Uuid>, owner
     .bind(CLOSED_DAYS)
     .bind(owner.mode())
     .bind(owner.user())
+    .bind(pipeline.is_some())
+    .bind(pipeline.flatten())
     .fetch_one(db)
     .await?;
     let win_rate = (won + lost > 0).then(|| won as f64 / (won + lost) as f64);
@@ -322,11 +338,13 @@ pub struct Board {
     pub forecast: Forecast,
 }
 
-pub async fn board(db: &PgPool, org_id: Uuid, project_id: Option<Uuid>, owner: OwnerFilter) -> AppResult<Board> {
-    let stages = stages(db, org_id).await?;
+pub async fn board_for(db: &PgPool, org_id: Uuid, project_id: Option<Uuid>, owner: OwnerFilter, pipeline: Option<Uuid>) -> AppResult<Board> {
+    verify_pipeline(db, org_id, pipeline).await?;
+    let stages = stages(db, org_id).await?.into_iter().filter(|s| s.pipeline_id == pipeline).collect();
     let deals = sqlx::query_as(&format!(
         "{DEAL_SELECT} where d.org_id = $1 and ($2::uuid is null or d.project_id = $2)
            and (d.status = 'open' or d.closed_at > now() - make_interval(days => $3)) and {}
+           and s.pipeline_id is not distinct from $7::uuid
          order by d.stage_changed_at desc limit $4",
         ownership::sql("l", 5, 6)
     ))
@@ -336,9 +354,46 @@ pub async fn board(db: &PgPool, org_id: Uuid, project_id: Option<Uuid>, owner: O
     .bind(BOARD_LIMIT)
     .bind(owner.mode())
     .bind(owner.user())
+    .bind(pipeline)
     .fetch_all(db)
     .await?;
-    Ok(Board { currency: org_currency(db, org_id).await?, stages, deals, forecast: forecast(db, org_id, project_id, owner).await? })
+    Ok(Board { currency: org_currency(db, org_id).await?, stages, deals, forecast: forecast_for(db, org_id, project_id, owner, Some(pipeline)).await? })
+}
+
+
+#[derive(Debug, Serialize, FromRow)]
+pub struct NamedPipeline {
+    pub id: Uuid,
+    pub name: String,
+}
+
+pub async fn pipelines(db: &PgPool, org: Uuid) -> sqlx::Result<Vec<NamedPipeline>> {
+    sqlx::query_as("select id,name from deal_pipelines where org_id=$1 order by lower(name),id").bind(org).fetch_all(db).await
+}
+
+async fn verify_pipeline(db: &PgPool, org: Uuid, pipeline: Option<Uuid>) -> AppResult<()> {
+    if let Some(id) = pipeline {
+        let exists: bool = sqlx::query_scalar("select exists(select 1 from deal_pipelines where id=$1 and org_id=$2)")
+            .bind(id).bind(org).fetch_one(db).await?;
+        if !exists { return Err(AppError::NotFound); }
+    }
+    Ok(())
+}
+
+pub async fn add_pipeline(db: &PgPool, org: Uuid, name: &str) -> AppResult<NamedPipeline> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count()>120 {
+        return Err(AppError::BadRequest("Give the pipeline a name of 1–120 characters.".into()));
+    }
+    let mut tx = db.begin().await?;
+    let pipeline: NamedPipeline = sqlx::query_as("insert into deal_pipelines(org_id,name) values($1,$2) returning id,name")
+        .bind(org).bind(name).fetch_one(&mut *tx).await?;
+    for (position, (name, kind, probability, _)) in DEFAULT_STAGES.into_iter().enumerate() {
+        sqlx::query("insert into deal_stages(org_id,name,kind,position,probability,pipeline_id) values($1,$2,$3,$4,$5,$6)")
+            .bind(org).bind(name).bind(kind).bind(position as i32).bind(probability).bind(pipeline.id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(pipeline)
 }
 
 /// A value in the currency's main unit as cents. None stays None, so a move or an edit can leave the value alone.
@@ -381,7 +436,7 @@ async fn find_stage(db: &PgPool, org_id: Uuid, id: Option<Uuid>, name: Option<&s
         return Ok(None);
     }
     ensure_stages(db, org_id).await?;
-    let stage = sqlx::query_as::<_, Stage>(&format!("{STAGE_SELECT} and (s.id = $2 or ($2 is null and lower(s.name) = lower($3))) limit 1"))
+    let stage = sqlx::query_as::<_, Stage>(&format!("{STAGE_SELECT} and (s.id = $2 or ($2 is null and s.pipeline_id is null and lower(s.name) = lower($3))) limit 1"))
         .bind(org_id)
         .bind(id)
         .bind(name)
@@ -392,7 +447,7 @@ async fn find_stage(db: &PgPool, org_id: Uuid, id: Option<Uuid>, name: Option<&s
 
 /// Where an automatic deal goes: the open stage marked `auto`, or the first open stage when that one was removed.
 async fn auto_stage(db: &PgPool, org_id: Uuid, auto: &str) -> sqlx::Result<Option<(Uuid, i32)>> {
-    sqlx::query_as("select id, position from deal_stages where org_id = $1 and kind = 'open' order by auto is not distinct from $2 desc, position limit 1")
+    sqlx::query_as("select id, position from deal_stages where org_id = $1 and kind = 'open' and pipeline_id is null order by auto is not distinct from $2 desc, position limit 1")
         .bind(org_id)
         .bind(auto)
         .fetch_optional(db)
@@ -827,8 +882,9 @@ pub struct PipelineBody {
 
 /// Saves the stage list in one go. A stage with deals can't change between open, won and lost, which would close or
 /// reopen them unseen, and can only be removed once its deals have somewhere to go: a kept stage of the same kind.
-pub async fn save_stages(state: &AppState, org_id: Uuid, body: PipelineBody) -> AppResult<()> {
+pub async fn save_pipeline_stages(state: &AppState, org_id: Uuid, body: PipelineBody, pipeline: Option<Uuid>) -> AppResult<()> {
     let db = &state.db;
+    verify_pipeline(db, org_id, pipeline).await?;
     if body.stages.is_empty() || body.stages.len() > MAX_STAGES {
         return Err(AppError::BadRequest(format!("Keep between 1 and {MAX_STAGES} stages")));
     }
@@ -860,11 +916,12 @@ pub async fn save_stages(state: &AppState, org_id: Uuid, body: PipelineBody) -> 
     let mut tx = db.begin().await?;
     // Locked, so deals can't land in a stage while it's being removed or changing kind. The counts come after, in their own
     // statement, so they include a deal that landed while this waited for the lock.
-    sqlx::query("select id from deal_stages where org_id = $1 for update").bind(org_id).execute(&mut *tx).await?;
+    sqlx::query("select id from deal_stages where org_id = $1 and pipeline_id is not distinct from $2::uuid for update").bind(org_id).bind(pipeline).execute(&mut *tx).await?;
     let saved: Vec<(Uuid, String, String, i64)> = sqlx::query_as(
-        "select s.id, s.name, s.kind, (select count(*) from deals d where d.stage_id = s.id) from deal_stages s where s.org_id = $1",
+        "select s.id, s.name, s.kind, (select count(*) from deals d where d.stage_id = s.id) from deal_stages s where s.org_id = $1 and s.pipeline_id is not distinct from $2::uuid",
     )
     .bind(org_id)
+    .bind(pipeline)
     .fetch_all(&mut *tx)
     .await?;
     let kept = |id: Uuid| body.stages.iter().find(|s| s.id == Some(id));
@@ -914,12 +971,13 @@ pub async fn save_stages(state: &AppState, org_id: Uuid, body: PipelineBody) -> 
                 .await?;
             }
             None => {
-                sqlx::query("insert into deal_stages (org_id, name, kind, position, probability) values ($1, $2, $3, $4, $5)")
+                sqlx::query("insert into deal_stages (org_id, name, kind, position, probability, pipeline_id) values ($1, $2, $3, $4, $5, $6)")
                     .bind(org_id)
                     .bind(name)
                     .bind(&s.kind)
                     .bind(position as i32)
                     .bind(probability)
+                    .bind(pipeline)
                     .execute(&mut *tx)
                     .await?;
             }
@@ -949,6 +1007,14 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    async fn save_stages(state: &AppState, org: Uuid, body: PipelineBody) -> AppResult<()> {
+        save_pipeline_stages(state, org, body, None).await
+    }
+
+    async fn board(db: &PgPool, org: Uuid, project: Option<Uuid>, owner: OwnerFilter) -> AppResult<Board> {
+        board_for(db, org, project, owner, None).await
+    }
     use crate::config::Config;
 
     fn state(db: PgPool) -> AppState {

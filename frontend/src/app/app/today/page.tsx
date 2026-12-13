@@ -8,6 +8,7 @@ import { PageBody, PageHeader } from "@/components/app/page-header";
 import { ended, endsLine, standing } from "@/components/app/work/contests";
 import { ApprovalRead, pct } from "@/components/app/work/deal-desk";
 import { EMAIL_KINDS } from "@/components/app/work/email-preview";
+import { WorkflowTasks } from "@/components/app/work/workflow-tasks";
 import { LeadModal } from "@/components/app/work/lead-modal";
 import { scenarioLabel } from "@/components/app/work/practice";
 import { LoadError } from "@/components/app/work/states";
@@ -18,12 +19,14 @@ import { qs } from "@/lib/api";
 import type { ContestsView, DiscountApproval, Today } from "@/lib/types";
 import { cn, dayTime, dealMoney, isPast, plural, timeAgo } from "@/lib/utils";
 import { fetcher, useMe } from "@/hooks/use-me";
+import { useAppLanguage } from "@/hooks/use-app-language";
 
 type Owner = "mine_or_unassigned" | "mine" | "everyone";
 
 const daysSince = (ts: string) => Math.floor((Date.now() - new Date(ts).getTime()) / 86_400_000);
 
 export default function TodayPage() {
+  const { label, t } = useAppLanguage();
   const [owner, setOwner] = useState<Owner>("mine_or_unassigned");
   const [lead, setLead] = useState<string | null>(null);
   const { data, error, mutate } = useSWR<Today>(`/today${qs({ owner })}`, fetcher, { refreshInterval: 60_000, keepPreviousData: true });
@@ -47,8 +50,8 @@ export default function TodayPage() {
   return (
     <>
       <PageHeader
-        title="Today"
-        description="What's waiting on you across your projects: replies to answer, reminders you set, calls and meetings coming up, drafts to approve, deals gone quiet and practice you were assigned."
+        title={label("Today")}
+        description={t("Deine Aufgaben, Antworten, Wiedervorlagen und Freigaben aus allen Projekten.", "Your tasks, replies, reminders and approvals across all projects.")}
         actions={
           <Select value={owner} onChange={(e) => setOwner(e.target.value as Owner)} className="h-9 w-auto" aria-label="Whose leads">
             <option value="mine_or_unassigned">Mine and unassigned</option>
@@ -58,6 +61,7 @@ export default function TodayPage() {
         }
       />
       <PageBody>
+        <WorkflowTasks />
         {error && !data ? (
           <LoadError error={error} retry={() => void mutate()} what="today's work" />
         ) : !data ? (
@@ -77,7 +81,7 @@ export default function TodayPage() {
             {data.replies.total > 0 && (
               <Part
                 icon={MessageSquareReply}
-                title="Replies to answer"
+                title={t("Offene Antworten", "Replies to answer")}
                 total={data.replies.total}
                 shown={data.replies.items.length}
                 more={{ href: "/app/inbox", label: "Open the inbox" }}
@@ -95,7 +99,7 @@ export default function TodayPage() {
               </Part>
             )}
             {data.reminders.total > 0 && (
-              <Part icon={BellRing} title="Your reminders" total={data.reminders.total} shown={data.reminders.items.length}>
+              <Part icon={BellRing} title={t("Deine Wiedervorlagen", "Your reminders")} total={data.reminders.total} shown={data.reminders.items.length}>
                 {data.reminders.items.map((r) => (
                   <Row key={r.id} onClick={() => setLead(r.lead_id)}>
                     <Who
@@ -109,7 +113,7 @@ export default function TodayPage() {
               </Part>
             )}
             {data.meetings.total > 0 && (
-              <Part icon={CalendarClock} title="Meetings in the next day" total={data.meetings.total} shown={data.meetings.items.length}>
+              <Part icon={CalendarClock} title={t("Termine in den nächsten 24 Stunden", "Meetings in the next day")} total={data.meetings.total} shown={data.meetings.items.length}>
                 {data.meetings.items.map((m) => (
                   <Row key={m.lead_id} onClick={() => setLead(m.lead_id)}>
                     <Who name={m.name} company={m.company} aside={dayTime(m.meeting_at)} />
@@ -172,7 +176,7 @@ export default function TodayPage() {
               </Part>
             )}
             {data.calls.total > 0 && (
-              <Part icon={PhoneCall} title="Calls due" total={data.calls.total} shown={data.calls.items.length}>
+              <Part icon={PhoneCall} title={t("Fällige Anrufe", "Calls due")} total={data.calls.total} shown={data.calls.items.length}>
                 {data.calls.items.map((c) => (
                   <Row key={c.id} href={`/app/p/${c.project_id}/calls`}>
                     <Who
@@ -185,7 +189,7 @@ export default function TodayPage() {
               </Part>
             )}
             {data.approvals.length > 0 && (
-              <Part icon={FileCheck2} title="Emails to approve" total={data.approvals.reduce((n, w) => n + w.count, 0)}>
+              <Part icon={FileCheck2} title={t("E-Mails zur Freigabe", "Emails to approve")} total={data.approvals.reduce((n, w) => n + w.count, 0)}>
                 {data.approvals.map((w) => (
                   <Row key={`${w.project_id}-${w.kind}`} href={`/app/p/${w.project_id}/emails`}>
                     <Who

@@ -94,7 +94,7 @@ pub(in crate::routes) async fn skip_email(State(state): State<AppState>, auth: A
 
 async fn set_email_status(state: &AppState, auth: ApiKeyAuth, id: Uuid, status: &str) -> AppResult<Json<Email>> {
     let body = emails::UpdateBody { status: Some(status.into()), ..Default::default() };
-    Ok(Json(emails::update_one(&state.db, auth.org_id, id, body).await?.into()))
+    Ok(Json(emails::update_one_as(&state.db, auth.org_id, auth.user_id, id, body).await?.into()))
 }
 
 /// A reply thread: the lead and the latest message either way, cut short.

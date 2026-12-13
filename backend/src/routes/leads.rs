@@ -45,6 +45,9 @@ pub fn router() -> Router<AppState> {
 #[derive(Deserialize)]
 pub struct ListQuery {
     pub segment_id: Option<Uuid>,
+    pub list_id: Option<Uuid>,
+    pub tag: Option<String>,
+    pub format: Option<String>,
     pub status: Option<String>,
     pub q: Option<String>,
     /// "missing" keeps only leads without an email.
@@ -231,7 +234,10 @@ fn lead_filter() -> String {
            and (not $5 or l.email is null)
            and ($6::int2 is null or l.score >= $6)
            and {}
-           and ($9::text is null or own.code = $9)",
+           and ($9::text is null or own.code = $9)
+           and ($10::uuid is null or exists(select 1 from crm_lead_list_members cm where cm.list_id=$10 and cm.lead_id=l.id))
+           and ($11::text is null or exists(select 1 from crm_lead_profiles cp where cp.lead_id=l.id and cp.tags @> array[lower($11::text)]))
+",
         ownership::sql("l", 7, 8)
     )
 }
@@ -269,9 +275,11 @@ pub async fn page_of(db: &PgPool, project_id: Uuid, me: Option<Uuid>, q: ListQue
         .bind(owner.mode())
         .bind(owner.user())
         .bind(language)
+        .bind(q.list_id)
+        .bind(&q.tag)
         .fetch_one(db)
         .await?;
-    let items = sqlx::query_as::<_, LeadRow>(&format!("{} {} order by {order} limit $10 offset $11", *LEAD_ROW_SELECT, lead_filter()))
+    let items = sqlx::query_as::<_, LeadRow>(&format!("{} {} order by {order} limit $12 offset $13", *LEAD_ROW_SELECT, lead_filter()))
         .bind(project_id)
         .bind(q.segment_id)
         .bind(&status)
@@ -281,6 +289,8 @@ pub async fn page_of(db: &PgPool, project_id: Uuid, me: Option<Uuid>, q: ListQue
         .bind(owner.mode())
         .bind(owner.user())
         .bind(language)
+        .bind(q.list_id)
+        .bind(&q.tag)
         .bind(page.limit())
         .bind(page.offset())
         .fetch_all(db)
@@ -307,6 +317,8 @@ async fn export_leads(State(state): State<AppState>, auth: Auth, Path(id): Path<
         .bind(owner.mode())
         .bind(owner.user())
         .bind(language)
+        .bind(q.list_id)
+        .bind(&q.tag)
         .fetch_all(&state.db)
         .await?;
 
@@ -346,7 +358,12 @@ async fn export_leads(State(state): State<AppState>, auth: Auth, Path(id): Path<
         ]
     });
     let slug: String = project.domain.as_deref().unwrap_or(&project.name).chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' }).collect();
-    util_csv::download(&format!("{}-leads.csv", slug.trim_matches('-')), &header, records)
+    let slug = slug.trim_matches('-');
+    match q.format.as_deref() {
+        Some("xlsx") => super::util_xlsx::download(&format!("{slug}-leads.xlsx"), &header, records),
+        None | Some("csv") => util_csv::download(&format!("{slug}-leads.csv"), &header, records),
+        _ => Err(AppError::BadRequest("Choose csv or xlsx.".into())),
+    }
 }
 
 #[derive(Serialize)]
@@ -794,6 +811,8 @@ async fn find_emails(State(state): State<AppState>, auth: Auth, Path(id): Path<U
             .bind(owner.mode())
             .bind(owner.user())
             .bind(language)
+            .bind(body.filter.list_id)
+            .bind(&body.filter.tag)
             .fetch_all(&state.db)
             .await?
     } else {

@@ -1,0 +1,223 @@
+{
+  "start": "first-email",
+  "nodes": [
+    {
+      "id": "first-email",
+      "title": "Personalisierte E-Mail",
+      "day": 1,
+      "x": 20,
+      "y": 20,
+      "kind": "email",
+      "subject": "Kurze Frage für {{company}}",
+      "body": "Hallo {{first_name}},\n\nich würde gern mit dir über eure Ziele bei {{company}} sprechen. Passt ein kurzer Austausch?"
+    },
+    {
+      "id": "connect",
+      "title": "LinkedIn-Vernetzungsanfrage",
+      "day": 3,
+      "x": 20,
+      "y": 200,
+      "kind": "linkedin_connect",
+      "body": "Profil öffnen und die Vernetzungsanfrage manuell prüfen und ausführen."
+    },
+    {
+      "id": "reply",
+      "title": "Antwort einordnen",
+      "day": 6,
+      "x": 20,
+      "y": 380,
+      "kind": "condition"
+    },
+    {
+      "id": "opportunity",
+      "title": "Verkaufschance erstellen",
+      "day": 6,
+      "x": 285,
+      "y": 375,
+      "kind": "deal"
+    },
+    {
+      "id": "negative",
+      "title": "Bei Absage beenden",
+      "day": 6,
+      "x": 540,
+      "y": 370,
+      "kind": "end"
+    },
+    {
+      "id": "retry",
+      "title": "3 Tage bei Abwesenheit pausieren",
+      "day": 6,
+      "x": 285,
+      "y": 549,
+      "kind": "wait",
+      "days": 3
+    },
+    {
+      "id": "follow-up",
+      "title": "Follow-up im selben Verlauf",
+      "day": 7,
+      "x": 20,
+      "y": 570,
+      "kind": "email",
+      "subject": "Kurze Frage für {{company}}",
+      "body": "Hallo {{first_name}},\n\nich wollte zu meiner Nachricht kurz nachfassen. Gibt es einen passenden Zeitpunkt für ein Gespräch?",
+      "follow_up": true
+    },
+    {
+      "id": "call",
+      "title": "Anruf als Aufgabe",
+      "day": 10,
+      "x": 20,
+      "y": 750,
+      "kind": "call",
+      "body": "Kontakt manuell anrufen und Ergebnis erfassen."
+    },
+    {
+      "id": "review",
+      "title": "Ergebnis auswerten",
+      "day": 14,
+      "x": 20,
+      "y": 930,
+      "kind": "condition"
+    },
+    {
+      "id": "qualified",
+      "title": "Interesse festhalten",
+      "day": 14,
+      "x": 270,
+      "y": 920,
+      "kind": "lead_status",
+      "status": "hot"
+    },
+    {
+      "id": "declined",
+      "title": "Absage festhalten",
+      "day": 14,
+      "x": 520,
+      "y": 920,
+      "kind": "lead_status",
+      "status": "not_interested"
+    },
+    {
+      "id": "unreachable",
+      "title": "Weitere Wiedervorlage prüfen",
+      "day": 14,
+      "x": 770,
+      "y": 920,
+      "kind": "manual",
+      "body": "Abwesenheit prüfen und Wiedervorlage dokumentieren."
+    },
+    {
+      "id": "no-answer",
+      "title": "Ohne Antwort abschließen",
+      "day": 14,
+      "x": 20,
+      "y": 1110,
+      "kind": "end"
+    },
+    {
+      "id": "done",
+      "title": "Kampagne beenden",
+      "day": 14,
+      "x": 520,
+      "y": 1110,
+      "kind": "end"
+    },
+    {
+      "id": "qualified-end",
+      "title": "Erfolgreich stoppen",
+      "day": 6,
+      "x": 540,
+      "y": 195,
+      "kind": "end"
+    }
+  ],
+  "edges": [
+    {
+      "from": "first-email",
+      "to": "connect",
+      "when": null
+    },
+    {
+      "from": "connect",
+      "to": "reply",
+      "when": null
+    },
+    {
+      "from": "reply",
+      "to": "opportunity",
+      "when": "positive"
+    },
+    {
+      "from": "reply",
+      "to": "negative",
+      "when": "negative"
+    },
+    {
+      "from": "reply",
+      "to": "retry",
+      "when": "out_of_office"
+    },
+    {
+      "from": "reply",
+      "to": "follow-up",
+      "when": "no_reply"
+    },
+    {
+      "from": "opportunity",
+      "to": "qualified-end",
+      "when": null
+    },
+    {
+      "from": "retry",
+      "to": "follow-up",
+      "when": null
+    },
+    {
+      "from": "follow-up",
+      "to": "call",
+      "when": null
+    },
+    {
+      "from": "call",
+      "to": "review",
+      "when": null
+    },
+    {
+      "from": "review",
+      "to": "qualified",
+      "when": "positive"
+    },
+    {
+      "from": "review",
+      "to": "declined",
+      "when": "negative"
+    },
+    {
+      "from": "review",
+      "to": "unreachable",
+      "when": "out_of_office"
+    },
+    {
+      "from": "review",
+      "to": "no-answer",
+      "when": "no_reply"
+    },
+    {
+      "from": "qualified",
+      "to": "done",
+      "when": null
+    },
+    {
+      "from": "declined",
+      "to": "done",
+      "when": null
+    },
+    {
+      "from": "unreachable",
+      "to": "done",
+      "when": null
+    }
+  ]
+}

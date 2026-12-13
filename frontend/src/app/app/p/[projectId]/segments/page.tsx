@@ -13,8 +13,10 @@ import { Card, EmptyState, Skeleton } from "@/components/ui/misc";
 import type { SegmentWithStats } from "@/lib/types";
 import { cn, compact, money, num } from "@/lib/utils";
 import { fetcher } from "@/hooks/use-me";
+import { useAppLanguage } from "@/hooks/use-app-language";
 
 export default function SegmentsPage({ params }: PageProps<"/app/p/[projectId]/segments">) {
+  const { label, t } = useAppLanguage();
   const { projectId } = use(params);
   const { data, error, mutate } = useSWR<SegmentWithStats[]>(`/projects/${projectId}/segments?archived=true`, fetcher);
   const [showArchived, setShowArchived] = useState(false);
@@ -25,11 +27,11 @@ export default function SegmentsPage({ params }: PageProps<"/app/p/[projectId]/s
   return (
     <>
       <PageHeader
-        title="Campaigns"
-        description="Each campaign is one buyer segment with its own targeting, angle and emails."
+        title={label("Campaigns")}
+        description={t("Jede Kampagne hat eine eigene Zielgruppe, Ansprache und E-Mail-Sequenz.", "Each campaign is one buyer segment with its own targeting, angle and emails.")}
         actions={
           <LinkButton href={`/app/p/${projectId}/new`}>
-            <Plus className="size-4" /> New campaign
+            <Plus className="size-4" /> {label("New campaign")}
           </LinkButton>
         }
       />
@@ -48,14 +50,14 @@ export default function SegmentsPage({ params }: PageProps<"/app/p/[projectId]/s
           <Card>
             <EmptyState
               icon={<Layers className="size-5" />}
-              title="No campaigns yet"
+              title={t("Noch keine Kampagnen", "No campaigns yet")}
               action={
                 <LinkButton href={`/app/p/${projectId}/new`} size="sm">
-                  Create a campaign
+                  {t("Kampagne anlegen", "Create a campaign")}
                 </LinkButton>
               }
             >
-              Describe who you want to reach in plain words and the agent fills in the targeting.
+              {t("Beschreibe deine Zielgruppe. Der Agent ergänzt das Targeting.", "Describe who you want to reach in plain words and the agent fills in the targeting.")}
             </EmptyState>
           </Card>
         ) : (
@@ -64,14 +66,14 @@ export default function SegmentsPage({ params }: PageProps<"/app/p/[projectId]/s
               <Card>
                 <EmptyState
                   icon={<Layers className="size-5" />}
-                  title="Every campaign is archived"
+                  title={t("Alle Kampagnen sind archiviert", "Every campaign is archived")}
                   action={
                     <LinkButton href={`/app/p/${projectId}/new`} size="sm">
-                      Create a campaign
+                      {t("Kampagne anlegen", "Create a campaign")}
                     </LinkButton>
                   }
                 >
-                  Start a new one, or unarchive one below to send again.
+                  {t("Lege eine Kampagne an oder hole eine aus dem Archiv.", "Start a new one, or unarchive one below to send again.")}
                 </EmptyState>
               </Card>
             ) : (
@@ -85,7 +87,7 @@ export default function SegmentsPage({ params }: PageProps<"/app/p/[projectId]/s
               <div className="mt-6">
                 <Button variant="ghost" size="sm" onClick={() => setShowArchived(!showArchived)} aria-expanded={showArchived} className="-ml-3">
                   <ChevronDown className={cn("size-3.5 transition-transform", showArchived && "rotate-180")} />
-                  Archived ({archived.length})
+                  {t("Archiviert", "Archived")} ({archived.length})
                 </Button>
                 {showArchived && (
                   <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -104,13 +106,14 @@ export default function SegmentsPage({ params }: PageProps<"/app/p/[projectId]/s
 }
 
 function SegmentCard({ projectId, segment: s }: { projectId: string; segment: SegmentWithStats }) {
+  const { label, t } = useAppLanguage();
   const stats = [
-    { label: "Companies", value: num(s.companies) },
+    { label: label("Companies"), value: num(s.companies) },
     { label: "Leads", value: num(s.leads) },
-    { label: "Sent", value: num(s.sent) },
-    { label: "Replies", value: num(s.replies) },
-    { label: "Hot", value: num(s.hot) },
-    { label: "Cost/lead", value: s.cost_per_hot_micros === null ? "—" : money(s.cost_per_hot_micros) },
+    { label: t("Versandt", "Sent"), value: num(s.sent) },
+    { label: t("Antworten", "Replies"), value: num(s.replies) },
+    { label: t("Interessiert", "Hot"), value: num(s.hot) },
+    { label: t("Kosten je Lead", "Cost/lead"), value: s.cost_per_hot_micros === null ? "—" : money(s.cost_per_hot_micros) },
   ];
   return (
     <Link href={`/app/p/${projectId}/segments/${s.id}`} className="group min-w-0">
@@ -120,9 +123,9 @@ function SegmentCard({ projectId, segment: s }: { projectId: string; segment: Se
           <div className="min-w-0 flex-1">
             <p className="line-clamp-2 font-medium">{s.name}</p>
             <div className="mt-0.5 flex items-center gap-3">
-              {s.outreach_list ? <span className="text-sm text-muted-foreground">Importierte Liste</span> : <SegmentStatusDot status={s.status} />}
+              {s.outreach_list ? <span className="text-sm text-muted-foreground">{t("Importierte Liste", "Imported list")}</span> : <SegmentStatusDot status={s.status} />}
               {/* Size and fit stay 0 until research estimates them, as on a campaign made by hand. A real 0 wouldn't tell anyone much. */}
-              {s.est_size > 0 && <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">~{compact(s.est_size)} companies</span>}
+              {s.est_size > 0 && <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">~{compact(s.est_size)} {t("Unternehmen", "companies")}</span>}
             </div>
           </div>
         </div>

@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Field, Input, NumberInput, Select, Textarea } from "@/components/ui/form";
 import { Badge, type BadgeTone, Modal } from "@/components/ui/misc";
-import { api } from "@/lib/api";
+import { api, qs } from "@/lib/api";
 import type { Deal, DealAmounts, DealStage, Member, Pipeline, StageKind } from "@/lib/types";
 import { cn, dealMoney } from "@/lib/utils";
 import { fetcher } from "@/hooks/use-me";
@@ -108,7 +108,10 @@ export function LeadDeal({ leadId, deal, onChange, className }: { leadId: string
  */
 export function DealDialog({ deal, leadId, onClose, onSaved }: { deal?: Deal; leadId?: string; onClose: () => void; onSaved: (deal: Deal) => void }) {
   const { mutate } = useSWRConfig();
-  const { data: pipeline } = useSWR<Pipeline>("/pipeline", fetcher);
+  const [pipelineId, setPipelineId] = useState("");
+  const { data: pipeline } = useSWR<Pipeline>(`/pipeline${qs({ pipeline_id: pipelineId })}`, fetcher);
+  const { data: pipelines } = useSWR<{ id: string; name: string }[]>(deal ? null : "/pipelines", fetcher);
+  const { data: activity } = useSWR<{ id: number; kind: string; at: string; stage: string }[]>(deal ? `/deals/${deal.id}/activities` : null, fetcher);
   const { data: members } = useSWR<Member[]>("/organization/users", fetcher);
   const currency = deal?.currency ?? pipeline?.currency ?? "USD";
   const [values, setValues] = useState({
@@ -207,6 +210,16 @@ export function DealDialog({ deal, leadId, onClose, onSaved }: { deal?: Deal; le
           <div className={cn("flex flex-col gap-4", deal && "lg:grid lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start lg:gap-6")}>
             {deal && (
               <div className="flex min-w-0 flex-col gap-4">
+                {!!activity?.length && <details className="rounded border p-3 text-sm">
+                  <summary className="cursor-pointer font-medium">Deal-Verlauf</summary>
+                  <ul className="divide-y">{activity.map(event => <li className="py-2" key={event.id}>
+                    <time dateTime={event.at} className="mr-2 text-muted-foreground">{new Intl.DateTimeFormat("de-DE", {
+                      dateStyle: "short", timeStyle: "short", timeZone: "Europe/Berlin",
+                    }).format(new Date(event.at))}</time>
+                    {{ created: "Angelegt", stage_changed: "Station gewechselt", updated: "Bearbeitet" }[event.kind] ?? event.kind}
+                    {event.stage && ` · ${event.stage}`}
+                  </li>)}</ul>
+                </details>}
                 <DealHealthSection deal={deal} />
                 <PracticeSection deal={deal} />
                 <DealReviewSection deal={deal} />
@@ -245,6 +258,14 @@ export function DealDialog({ deal, leadId, onClose, onSaved }: { deal?: Deal; le
                   </Select>
                 </Field>
               </div>
+              {!deal && !!pipelines?.length && <Field label="Vertriebspipeline">
+                <Select value={pipelineId} onChange={(event) => {
+                  setPipelineId(event.target.value);
+                  set({ stage_id: "" });
+                }}>
+                  <option value="">Standardpipeline</option>{pipelines.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+                </Select>
+              </Field>}
               {!deal && (
                 <Field label="Stage">
                   <Select value={stageId} onChange={(e) => set({ stage_id: e.target.value })}>

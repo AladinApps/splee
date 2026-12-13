@@ -89,6 +89,8 @@ pub mod mailboxes;
 mod mailbox_oauth;
 mod passkeys;
 mod outreach_history;
+pub(crate) mod workflows;
+mod lead_crm;
 mod sso;
 mod tumblr;
 mod meta;
@@ -130,6 +132,7 @@ mod util_grist;
 mod util_teable;
 mod util_nocodb;
 mod util_csv;
+mod util_xlsx;
 mod util_idempotency;
 pub mod util_input;
 pub(crate) mod util_lead_import;
@@ -144,6 +147,8 @@ pub fn router(state: &AppState) -> Router<AppState> {
     Router::new()
         .merge(auth::router())
         .merge(outreach_history::router())
+        .merge(workflows::router())
+        .merge(lead_crm::router())
         .merge(sso::router())
         .merge(passkeys::router())
         .merge(org::router())

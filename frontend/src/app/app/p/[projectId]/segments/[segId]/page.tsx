@@ -14,6 +14,7 @@ import { AbTestCard } from "@/components/app/work/ab-test";
 import { MyCopyCard } from "@/components/app/work/my-copy";
 import { AdAudiencesCard } from "@/components/app/work/ad-audiences";
 import { OutreachHistory } from "@/components/app/work/outreach-history";
+import { WorkflowBuilder } from "@/components/app/work/workflow-builder";
 import { ImportedSequence } from "@/components/app/work/imported-sequence";
 import { SendStateCard } from "@/components/app/work/send-state-card";
 import { type Kpi, KpiCard, replyRate } from "@/components/app/work/kpi-card";
@@ -39,10 +40,12 @@ import type { EmailRow, Paginated, SegmentWithStats } from "@/lib/types";
 import { cn, compact, money, num, percent, plural } from "@/lib/utils";
 import { useLeaveGuard } from "@/hooks/use-leave-guard";
 import { fetcher } from "@/hooks/use-me";
+import { useAppLanguage } from "@/hooks/use-app-language";
 
-type Tab = "details" | "companies" | "leads" | "emails";
+type Tab = "details" | "companies" | "leads" | "emails" | "workflow";
 
 export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/segments/[segId]">) {
+  const { label, t } = useAppLanguage();
   const { projectId, segId } = use(params);
   const router = useRouter();
   const { data: segment, error, mutate } = useSWR<SegmentWithStats>(`/segments/${segId}`, fetcher);
@@ -64,10 +67,10 @@ export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/se
   }
 
   const remove = async () => {
-    if (!confirm(`Delete the campaign "${segment.name}"?`)) return;
+    if (!confirm(t(`Kampagne „${segment.name}“ löschen?`, `Delete the campaign "${segment.name}"?`))) return;
     try {
       await api(`/segments/${segId}`, { method: "DELETE" });
-      toast.success("Campaign deleted");
+      toast.success(t("Kampagne gelöscht", "Campaign deleted"));
       router.push(`/app/p/${projectId}/segments`);
     } catch (e) {
       toastError(e);
@@ -79,18 +82,18 @@ export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/se
       <PageHeader
         title={
           <span className="flex items-center gap-3">
-            <Link href={`/app/p/${projectId}/segments`} className="text-muted-foreground hover:text-foreground" aria-label="All campaigns">
+            <Link href={`/app/p/${projectId}/segments`} className="text-muted-foreground hover:text-foreground" aria-label={t("Alle Kampagnen", "All campaigns")}>
               <ArrowLeft className="size-5" />
             </Link>
             <SegmentIcon name={segment.icon} className="size-8" />
-            {segment.name || "Untitled campaign"}
+            {segment.name || t("Kampagne ohne Titel", "Untitled campaign")}
           </span>
         }
         description={
           <span className="flex flex-wrap items-center gap-4">
-            {segment.outreach_list ? <span>Importierte Liste</span> : <SegmentStatusDot status={segment.status} />}
+            {segment.outreach_list ? <span>{t("Importierte Liste", "Imported list")}</span> : <SegmentStatusDot status={segment.status} />}
             {/* Size and fit stay 0 until research estimates them, as on a campaign made by hand. A real 0 wouldn't tell anyone much. */}
-            {segment.est_size > 0 && <span className="tabular-nums">~{compact(segment.est_size)} companies</span>}
+            {segment.est_size > 0 && <span className="tabular-nums">~{compact(segment.est_size)} {t("Unternehmen", "companies")}</span>}
             {segment.fit_score > 0 && (
               <span className="inline-flex items-center gap-2">
                 Fit <FitScore value={segment.fit_score} />
@@ -100,7 +103,7 @@ export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/se
         }
         actions={
           !segment.outreach_list && <>
-            <Button variant="ghost" size="icon" className="size-10" onClick={remove} aria-label="Delete campaign">
+            <Button variant="ghost" size="icon" className="size-10" onClick={remove} aria-label={t("Kampagne löschen", "Delete campaign")}>
               <Trash2 className="size-4" />
             </Button>
             <DuplicateButton segment={segment} />
@@ -145,9 +148,10 @@ export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/se
           onChange={setSelectedTab}
           options={[
             { value: "details", label: "Details" },
-            { value: "companies", label: `Companies ${num(segment.companies)}` },
+            { value: "companies", label: `${label("Companies")} ${num(segment.companies)}` },
             { value: "leads", label: `Leads ${num(segment.leads)}` },
-            { value: "emails", label: "Emails" },
+            { value: "emails", label: label("Emails") },
+            ...(!segment.outreach_list ? [{ value: "workflow" as const, label: "Workflow" }] : []),
           ]}
           // In one row the four tabs and their counts don't fit a phone, and Emails was cut off at the edge.
           className="self-start max-sm:grid max-sm:w-full max-sm:grid-cols-2"
@@ -174,6 +178,7 @@ export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/se
         {tab === "companies" && <CompaniesTable projectId={projectId} segmentId={segId} />}
         {tab === "leads" && <LeadsView projectId={projectId} segmentId={segId} />}
         {tab === "emails" && <EmailsView projectId={projectId} segmentId={segId} importedList={segment.outreach_list} />}
+        {tab === "workflow" && !segment.outreach_list && <WorkflowBuilder projectId={projectId} segmentId={segId} />}
       </PageBody>
     </>
   );

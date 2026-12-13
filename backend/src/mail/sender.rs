@@ -242,6 +242,17 @@ async fn send_project(state: &AppState, p: &SendingProject) -> anyhow::Result<()
               where e.project_id = $1 and e.direction = 'outbound' and e.status in ('approved', 'scheduled')
                 and (e.scheduled_for is null or e.scheduled_for <= $7) and e.kind in ('initial', 'follow_up')
                 and s.status is distinct from 'paused' and s.archived_at is null
+                and (e.workflow_enrollment_id is null or exists (
+                    select 1 from campaign_workflow_enrollments we join campaign_workflows w on w.id=we.workflow_id
+                    join crm_lead_profiles cp on cp.lead_id=we.lead_id
+                    where we.id=e.workflow_enrollment_id and we.status='waiting_for_email' and not w.paused
+                      and cp.contact_channels->'email'->>'allowed'='true' and e.approved_via='person'
+                      and not exists(select 1 from email_messages incoming
+                        where incoming.lead_id=we.lead_id and incoming.direction='inbound' and incoming.created_at>=we.created_at
+                          and (incoming.classification is distinct from 'ooo' or not exists(
+                            select 1 from campaign_workflow_events v where v.enrollment_id=we.id
+                              and v.outcome='waiting' and v.created_at>=incoming.created_at)))
+                ))
                 and ({window}, left(l.phone, 4), l.country_code) not in (select * from unnest($12::uuid[], $5::text[], $6::text[]))
                 -- A campaign with days and hours of its own sends in them, the rest in the project's. In leads' own time zones
                 -- the line above has left out whoever's window is closed.
@@ -987,6 +998,8 @@ pub(crate) async fn schedule_follow_ups(state: &AppState) -> anyhow::Result<()> 
          left join segment_steps own on own.segment_id = l.segment_id and own.position = last.step + 1
          where p.org_id is not null and not ps.paused and l.status = 'contacted'
            and coalesce(s.status, 'working') <> 'paused' and s.archived_at is null
+           and not exists(select 1 from campaign_workflow_enrollments w where w.lead_id=l.id
+                           and w.status in ('running','waiting_for_email','waiting_for_task'))
            and (own.segment_id is not null
                 or (not exists (select 1 from segment_steps x where x.segment_id = l.segment_id)
                     and jsonb_typeof({FOLLOW_UPS}) = 'array' and jsonb_array_length({FOLLOW_UPS}) > last.step

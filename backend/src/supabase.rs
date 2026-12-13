@@ -86,12 +86,22 @@ pub async fn protect_test_api(State(state): State<AppState>, request: Request, n
     let method = request.method();
     let public = matches!((method, path),
         (&Method::GET, "/api/health") |
+        (&Method::GET, "/api/workflows/scheduled") |
         (&Method::POST, "/api/auth/login" | "/api/auth/logout"));
+    let path_parts: Vec<_> = path.split('/').collect();
+    let external_crm = crate::auth::bearer(request.headers()).is_some() && (
+        (method == Method::POST && path == "/api/mcp")
+        || (method == Method::GET && match path_parts.as_slice() {
+            ["", "api", "v1", "projects", id, "lead-lists"]
+            | ["", "api", "v1", "campaigns", id, "workflow"]
+            | ["", "api", "v1", "campaigns", id, "workflow", "report"] => uuid::Uuid::parse_str(id).is_ok(),
+            _ => false,
+        }));
     let disabled = path.starts_with("/api/auth/")
         && !matches!(path, "/api/auth/login" | "/api/auth/logout" | "/api/auth/me");
     let mut response = if disabled {
         AppError::NotFound.into_response()
-    } else if public {
+    } else if public || external_crm {
         next.run(request).await
     } else {
         let (mut parts, body) = request.into_parts();

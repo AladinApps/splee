@@ -22,6 +22,7 @@ import { api, qs } from "@/lib/api";
 import type { Deal, DealStage, Pipeline, ProjectSummary } from "@/lib/types";
 import { cn, plural } from "@/lib/utils";
 import { fetcher, useMe } from "@/hooks/use-me";
+import { useAppLanguage } from "@/hooks/use-app-language";
 
 type View = "board" | "list" | "winloss" | "winback" | "forecast" | "targets";
 // Each project has its own of these, so they need one picked.
@@ -31,11 +32,16 @@ const PER_PROJECT: Partial<Record<View, string>> = { forecast: "forecast", winba
 const startView = (): View => (typeof window !== "undefined" && matchMedia("(max-width: 47.99rem)").matches ? "list" : "board");
 
 export default function PipelinePage({ searchParams }: PageProps<"/app/pipeline">) {
+  const { t, label } = useAppLanguage();
   // Webhooks and the lead window link here with ?deal= to open that deal, and the Monday forecast in chat with ?view=forecast, and the
   // Monday team brief email with ?view=targets.
   const { deal: linked, view: linkedView } = use(searchParams);
   const { me } = useMe();
   const [project, setProject] = useState("");
+  const [pipelineId, setPipelineId] = useState("");
+  const [pipelineName, setPipelineName] = useState("");
+  const { data: pipelines, mutate: refreshPipelines } = useSWR<{id:string;name:string}[]>("/pipelines",fetcher);
+
   const [view, setView] = useState<View>(linkedView === "forecast" || linkedView === "targets" ? linkedView : startView);
   const [opened, setOpened] = useState<string | null>(typeof linked === "string" ? linked : null);
   const [closing, setClosing] = useState<{ deal: Deal; stage: DealStage } | null>(null);
@@ -43,7 +49,7 @@ export default function PipelinePage({ searchParams }: PageProps<"/app/pipeline"
   const { data: projects } = useSWR<ProjectSummary[]>("/projects", fetcher);
   const [owner, setOwner] = useOwnerFilter("pipeline");
   const members = useMembers();
-  const key = `/pipeline${qs({ project_id: project, owner: owner === "everyone" ? "" : owner })}`;
+  const key = `/pipeline${qs({ project_id: project, pipeline_id:pipelineId, owner: owner === "everyone" ? "" : owner })}`;
   const { data, error, mutate } = useSWR<Pipeline>(key, fetcher, { keepPreviousData: true });
   // A deal that closed more than 90 days ago isn't on the board, so a link to one loads it by itself.
   const onBoard = data?.deals.find((d) => d.id === opened);
@@ -117,29 +123,42 @@ export default function PipelinePage({ searchParams }: PageProps<"/app/pipeline"
   return (
     <ScreenPage>
       <PageHeader
-        title="Pipeline"
-        description="Hot replies open a deal by themselves, and booked meetings move it along. Drag a deal to another stage as it moves."
+        title={label("Pipeline")}
+        description={t("Verwalte Verkaufschancen und verschiebe Deals in die nächste Station.", "Manage sales opportunities and move deals to their next stage.")}
         actions={
           <>
             {view !== "targets" && <OwnerFilterSelect value={owner} onChange={setOwner} className="h-8 max-sm:basis-full" />}
             {projectPicker}
+            <Select value={pipelineId} className="h-8 w-auto" aria-label={label("Pipeline")} onChange={event=>setPipelineId(event.target.value)}>
+              <option value="">{t("Standardpipeline","Default pipeline")}</option>{pipelines?.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+            </Select>
+            {admin && <form className="flex items-center gap-2" onSubmit={event=>{
+              event.preventDefault();
+              void api<{id:string}>("/pipelines",{body:{name:pipelineName}}).then(async created=>{
+                setPipelineName(""); setPipelineId(created.id); await refreshPipelines();
+              }).catch(toastError);
+            }}>
+              <input aria-label={t("Name der Pipeline","Pipeline name")} placeholder={t("Neue Pipeline","New pipeline")} className="h-8 w-32 rounded border px-2 text-sm" required maxLength={120} value={pipelineName} onChange={e=>setPipelineName(e.target.value)} />
+              <Button size="sm" type="submit" variant="outline">{t("Anlegen","Create")}</Button>
+            </form>}
+
             <Tabs
               value={view}
               onChange={setView}
               options={[
-                { value: "board", label: "Board" },
-                { value: "list", label: "List" },
-                { value: "winloss", label: "Win/loss" },
-                { value: "winback", label: "Win-back" },
-                { value: "forecast", label: "Forecast" },
-                { value: "targets", label: "Targets" },
+                { value: "board", label: t("Kanban","Board") },
+                { value: "list", label: t("Liste","List") },
+                { value: "winloss", label: t("Gewonnen/Verloren","Win/loss") },
+                { value: "winback", label: t("Rückgewinnung","Win-back") },
+                { value: "forecast", label: t("Prognose","Forecast") },
+                { value: "targets", label: t("Ziele","Targets") },
               ]}
               // Six tabs need about 440px, so on a phone they sit three to a row rather than scroll Targets out of sight.
               className="max-sm:grid max-sm:basis-full max-sm:grid-cols-3"
             />
             {admin && data && (
               <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
-                <Settings2 className="size-3.5" /> Edit stages
+                <Settings2 className="size-3.5" /> {t("Stationen bearbeiten","Edit stages")}
               </Button>
             )}
           </>
@@ -220,6 +239,7 @@ export default function PipelinePage({ searchParams }: PageProps<"/app/pipeline"
       {editing && data && (
         <StageEditor
           pipeline={data}
+          pipelineId={pipelineId}
           onClose={() => setEditing(false)}
           onSaved={() => {
             setEditing(false);

@@ -53,6 +53,13 @@ pub(super) fn tools() -> Vec<Value> {
     let project = id_prop("A project id from list_projects");
     let campaign = id_prop("A campaign id from list_campaigns or create_campaign");
     vec![
+        tool("list_lead_lists", "List lead lists", "Read a project's reusable lead lists and member counts.",
+            json!({"project_id": project}), &["project_id"], read.clone()),
+        tool("get_campaign_workflow", "Get campaign workflow", "Read the saved multichannel graph and its version and pause state.",
+            json!({"segment_id": campaign}), &["segment_id"], read.clone()),
+        tool("get_workflow_report", "Get workflow report", "Read campaign workflow traffic, step outcomes and the associated leads.",
+            json!({"segment_id":campaign,"node_id":{"type":"string"},"outcome":{"type":"string"},"page":{"type":"integer","minimum":1}}),
+            &["segment_id"], read.clone()),
         tool("list_projects", "List projects", "The organization's projects. A project is one business doing outreach.", json!({}), &[], read.clone()),
         tool(
             "get_project",

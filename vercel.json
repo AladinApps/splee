@@ -1,6 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["fra1"],
+  "crons": [{ "path": "/api/workflows/scheduled", "schedule": "0 5 * * *" }],
   "services": {
     "web": { "root": "frontend", "framework": "nextjs" },
     "api": { "root": "backend", "entrypoint": "Dockerfile.vercel", "runtime": "container" }

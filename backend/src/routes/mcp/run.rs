@@ -190,6 +190,11 @@ pub(super) async fn run(state: &AppState, auth: ApiKeyAuth, name: &str, mut args
         "get_thread" => async { value(v1::lead_thread(st(), auth, id(a, "lead_id")?).await?) }.await,
         "reply_to_lead" => async { value(v1::reply_to_lead(st(), auth, id(a, "lead_id")?, Json(parse(a)?)).await?) }.await,
         "mark_replied" => async { value(v1::mark_replied(st(), auth, id(a, "lead_id")?).await?) }.await,
+        "list_lead_lists" => async { value(super::super::lead_crm::public_lists(st(), auth, id(a, "project_id")?).await?) }.await,
+        "get_campaign_workflow" => async { value(super::super::workflows::public_workflow(st(), auth, id(a, "segment_id")?).await?) }.await,
+        "get_workflow_report" => async {
+            value(super::super::workflows::public_report(st(), auth, id(a, "segment_id")?, Query(parse(a)?)).await?)
+        }.await,
         "get_analytics" => async { value(v1::project_analytics(st(), auth, id(a, "project_id")?, Query(parse(a)?)).await?) }.await,
         "list_deals" => async {
             let stages = value(v1::list_stages(st(), auth.clone()).await?)?;

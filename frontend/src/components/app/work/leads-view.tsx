@@ -44,6 +44,13 @@ export function LeadsView({ projectId, segmentId }: { projectId: string; segment
   const [q, setQ] = useState("");
   const [segment, setSegment] = useState("");
   const [status, setStatus] = useState("");
+  const [listId, setListId] = useState("");
+  const [tag, setTag] = useState("");
+  const [newList, setNewList] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const listsPath = `/projects/${projectId}/lead-lists`;
+  const { data: lists, mutate: refreshLists } = useSWR<{id:string;name:string;description:string;members:number}[]>(segmentId ? null : listsPath, fetcher);
+
   const [email, setEmail] = useState("");
   const [minScore, setMinScore] = useState("");
   const [language, setLanguage] = useState("");
@@ -60,7 +67,7 @@ export function LeadsView({ projectId, segmentId }: { projectId: string; segment
 
   // Archived campaigns still filter the list, since their leads stay. Moving leads into one isn't offered.
   const { data: segments } = useSWR<SegmentWithStats[]>(`/projects/${projectId}/segments?archived=true`, fetcher);
-  const filters = { segment_id: segmentId ?? segment, status, q: query, email, min_score: minScore, language, sort, owner: owner === "everyone" ? "" : owner };
+  const filters = { segment_id: segmentId ?? segment, list_id:listId, tag, status, q: query, email, min_score: minScore, language, sort, owner: owner === "everyone" ? "" : owner };
   const key = `/projects/${projectId}/leads${qs({ ...filters, page, per_page: PER_PAGE })}`;
   const { data, error, mutate } = useSWR<Paginated<LeadRow>>(key, fetcher, { keepPreviousData: true });
 
@@ -91,7 +98,7 @@ export function LeadsView({ projectId, segmentId }: { projectId: string; segment
   const findAll = async () => {
     setFinding(true);
     try {
-      const body = { all: true, segment_id: filters.segment_id || null, status, q: query, owner: filters.owner, language };
+      const body = { all: true, segment_id: filters.segment_id || null, status, q: query, owner: filters.owner, language, list_id:listId || null, tag };
       queued((await api<{ queued: number }>(`/projects/${projectId}/leads/find-emails`, { method: "POST", body })).queued);
     } catch (e) {
       toastError(e);
@@ -104,7 +111,7 @@ export function LeadsView({ projectId, segmentId }: { projectId: string; segment
     setPicked(new Set());
   };
   useLastPageGuard(data?.total, page, turnPage);
-  const filtered = !!(query || segment || status || email || minScore || language || owner !== "everyone");
+  const filtered = !!(query || segment || listId || tag || status || email || minScore || language || owner !== "everyone");
   const assign = async (leadId: string, ownerId: string | null) => {
     try {
       await api(`/leads/${leadId}/owner`, { method: "PUT", body: { owner_id: ownerId } });
@@ -135,7 +142,10 @@ export function LeadsView({ projectId, segmentId }: { projectId: string; segment
         <PickedBar
           projectId={projectId}
           ids={[...picked]}
-          segments={segments?.filter((s) => !s.archived_at) ?? []}
+          segments={segments?.filter((s) => !s.archived_at && !s.outreach_list) ?? []}
+          lists={lists ?? []}
+          listId={listId}
+          onListsChanged={() => void refreshLists()}
           onDone={() => {
             setPicked(new Set());
             return mutate();
@@ -171,6 +181,32 @@ export function LeadsView({ projectId, segmentId }: { projectId: string; segment
               ))}
             </Select>
           )}
+          {!segmentId && <div className="flex flex-wrap gap-2">
+            <Select value={listId} onChange={event => {
+              filter(setListId)(event);
+              if (renaming) { setRenaming(false); setNewList(""); }
+            }} className="h-9 w-auto flex-auto" aria-label="Leadliste">
+              <option value="">Alle Listen</option>
+              {lists?.map(l=><option key={l.id} value={l.id}>{l.name} ({l.members})</option>)}
+            </Select>
+            <form className="flex gap-2" onSubmit={(event) => {
+              event.preventDefault();
+              const prior = lists?.find(l => l.id === listId);
+              const edit = renaming && prior;
+              void api<{id:string}>(edit ? `/lead-lists/${edit.id}` : listsPath, {
+                method: edit ? "PATCH" : "POST", body: { name: newList, description: edit ? edit.description : "" },
+              }).then(async l=>{
+                setRenaming(false); setNewList(""); setFilter(setListId)(l.id); await refreshLists();
+              }).catch(toastError);
+            }}>
+              <input aria-label="Listenname" placeholder="Neue Liste" className="w-32 rounded-md border px-2 text-sm" required maxLength={120} value={newList} onChange={e=>setNewList(e.target.value)} />
+              <Button variant="outline" size="sm" type="submit">{renaming ? "Speichern" : "Liste anlegen"}</Button>
+            </form>
+            {listId && !renaming && <Button variant="ghost" size="sm" onClick={() => {
+              setNewList(lists?.find(l => l.id === listId)?.name ?? ""); setRenaming(true);
+            }}>Umbenennen</Button>}
+            <input aria-label="Tag filtern" placeholder="Tag filtern" className="w-28 rounded-md border px-2 text-sm" value={tag} onChange={filter(setTag)} />
+          </div>}
           <div className="flex flex-auto flex-wrap gap-2">
             <OwnerFilterSelect value={owner} onChange={setFilter(setOwner)} className="flex-auto" />
             <Select value={status} onChange={filter(setStatus)} className="h-9 w-auto flex-auto" aria-label="Status">
@@ -202,9 +238,12 @@ export function LeadsView({ projectId, segmentId }: { projectId: string; segment
             {!!data?.total && (
               // A plain link so the browser streams the file with the session cookie. It exports every match, not just this page.
               <a href={`/api/projects/${projectId}/leads/export${qs(filters)}`} download className={buttonClass("outline", "sm", "h-9 flex-auto")}>
-                <Download className="size-3.5" /> Export {plural(data.total, "lead")}
+                <Download className="size-3.5" /> Export CSV
               </a>
             )}
+            {!!data?.total && <a href={`/api/projects/${projectId}/leads/export${qs({...filters,format:"xlsx"})}`} download className={buttonClass("outline","sm","h-9 flex-auto")}>
+              <Download className="size-3.5" /> Export Excel
+            </a>}
           </div>
         </div>
       )}
@@ -347,6 +386,9 @@ function PickedBar({
   projectId,
   ids,
   segments,
+  lists,
+  listId,
+  onListsChanged,
   onDone,
   onClear,
   onQueued,
@@ -354,6 +396,9 @@ function PickedBar({
   projectId: string;
   ids: string[];
   segments: SegmentWithStats[];
+  lists: {id:string;name:string}[];
+  listId: string;
+  onListsChanged: () => void;
   onDone: () => void;
   onClear: () => void;
   onQueued: (n: number) => void;
@@ -361,6 +406,16 @@ function PickedBar({
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const count = plural(ids.length, "lead");
+  const setMembership = async (target: string, remove: boolean) => {
+    if (!target) return;
+    setBusy(true);
+    try {
+      await api(`/lead-lists/${target}/members`, {method:"PATCH",body:{ids,remove}});
+      onListsChanged();
+      onDone();
+    } catch (error) { toastError(error); }
+    finally { setBusy(false); }
+  };
 
   const run = async (path: string, body: Record<string, unknown>, done: string) => {
     setBusy(true);
@@ -417,6 +472,11 @@ function PickedBar({
         <MailSearch className="size-3.5" /> Find emails
       </Button>
       <OwnerMenu look="bulk" ownerId={null} onPick={assign} disabled={busy} className="max-sm:flex-auto" />
+      {lists.length>0 && <Select value="" aria-label="Einer Liste hinzufügen" disabled={busy} onChange={e=>void setMembership(e.target.value,false)}>
+        <option value="">Zu Liste hinzufügen</option>{lists.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}
+      </Select>}
+      {listId && <Button variant="outline" size="sm" disabled={busy} onClick={()=>void setMembership(listId,true)}>Aus dieser Liste entfernen</Button>}
+
       <Button variant="outline" size="sm" onClick={() => setConfirming(true)} disabled={busy} className="h-9 text-danger">
         <Trash2 className="size-3.5" /> Delete
       </Button>
