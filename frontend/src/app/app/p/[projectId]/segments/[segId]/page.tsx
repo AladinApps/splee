@@ -173,7 +173,7 @@ export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/se
         </div>}
         {tab === "companies" && <CompaniesTable projectId={projectId} segmentId={segId} />}
         {tab === "leads" && <LeadsView projectId={projectId} segmentId={segId} />}
-        {tab === "emails" && <EmailsView projectId={projectId} segmentId={segId} />}
+        {tab === "emails" && <EmailsView projectId={projectId} segmentId={segId} importedList={segment.outreach_list} />}
       </PageBody>
     </>
   );

@@ -32,7 +32,7 @@ const EMPTY: Record<Tab, string> = {
 };
 
 /** Outbound emails by status. Without `projectId` it covers every project in the org and shows a project filter. */
-export function EmailsView({ projectId, segmentId }: { projectId?: string; segmentId?: string }) {
+export function EmailsView({ projectId, segmentId, importedList = false }: { projectId?: string; segmentId?: string; importedList?: boolean }) {
   const [tab, setTab] = useState<Tab>("drafts");
   const [project, setProject] = useState("");
   const [q, setQ] = useState("");
@@ -117,8 +117,8 @@ export function EmailsView({ projectId, segmentId }: { projectId?: string; segme
         </Card>
       ) : data.items.length === 0 ? (
         <Card>
-          <EmptyState icon={<Mail className="size-5" />} title={query ? "No emails match your search" : EMPTY[tab]}>
-            {tab === "drafts" && !query && `Run "Write emails" ${segmentId ? "above" : "on a campaign"} and the drafts show up here for review.`}
+          <EmptyState icon={<Mail className="size-5" />} title={query ? "No emails match your search" : importedList ? "Keine E-Mails in dieser Liste" : EMPTY[tab]}>
+            {!importedList && tab === "drafts" && !query && `Run "Write emails" ${segmentId ? "above" : "on a campaign"} and the drafts show up here for review.`}
           </EmptyState>
         </Card>
       ) : (
