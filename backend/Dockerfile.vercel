@@ -4,7 +4,8 @@ COPY Cargo.toml Cargo.lock ./
 COPY vendor ./vendor
 COPY patches ./patches
 # Backport SQLx's unnamed statements for Supavisor when the statement cache is off.
-RUN cargo fetch --locked \
+RUN mkdir -p src && touch src/main.rs \
+    && cargo fetch --locked \
     && patch "$CARGO_HOME"/registry/src/*/sqlx-postgres-0.8.6/src/connection/executor.rs patches/sqlx-postgres-0.8.6.patch
 COPY migrations ./migrations
 COPY src ./src
