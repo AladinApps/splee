@@ -1,2 +1,5 @@
 .playwright-cli/
 .wrangler/
+.vercel
+.env*
+/pnpm-store/

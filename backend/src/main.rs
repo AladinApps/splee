@@ -87,6 +87,7 @@ mod social_channels;
 mod spam_words;
 mod stackexchange;
 mod state;
+mod supabase;
 mod teable;
 mod sheets;
 mod telegram;
@@ -134,8 +135,15 @@ async fn main() -> anyhow::Result<()> {
     };
 
     let cfg = Config::from_env()?;
-    let db = PgPoolOptions::new().max_connections(20).connect(&cfg.database_url).await?;
-    sqlx::migrate!().run(&db).await?;
+    let managed = cfg.supabase.is_some();
+    let db = PgPoolOptions::new().max_connections(if managed { 4 } else { 20 }).connect(&cfg.database_url).await?;
+    if std::env::var("SPLEE_SKIP_MIGRATIONS").as_deref() != Ok("true") {
+        sqlx::migrate!().run(&db).await?;
+    }
+    if std::env::var("SPLEE_MIGRATE_ONLY").as_deref() == Ok("true") {
+        return Ok(());
+    }
+    anyhow::ensure!(!managed || command.is_none(), "Use Supabase to administer test accounts");
 
     // These run once and exit, without the API or workers, so they're safe next to a running server.
     match command {
@@ -159,52 +167,57 @@ async fn main() -> anyhow::Result<()> {
         rate_limits: Default::default(),
     };
 
-    if let Err(e) = domains::recover(&state.db).await {
-        tracing::error!(error = ?e, "could not settle domain purchases a restart interrupted");
+    if !managed {
+        if let Err(e) = domains::recover(&state.db).await {
+            tracing::error!(error = ?e, "could not settle domain purchases a restart interrupted");
+        }
+        agent::spawn_workers(state.clone());
+        mail::spawn_workers(state.clone());
+        deliverability::spawn_worker(state.clone());
+        directory_queue::spawn_worker(state.db.clone());
+        campaign_imports::spawn_worker(state.db.clone());
+        saved_searches::spawn_worker(state.clone());
+        hiring::spawn_worker(state.db.clone());
+        jobchanges::spawn_worker(state.clone());
+        tech::spawn_worker(state.db.clone());
+        score::spawn_worker(state.db.clone());
+        signals::spawn_worker(state.db.clone(), &cfg);
+        plays::spawn(state.clone());
+        agent::briefs::spawn_worker(state.db.clone());
+        agent::nudges::spawn_worker(state.clone());
+        agent::health::spawn_worker(state.clone());
+        agent::reviews::spawn_worker(state.clone());
+        agent::qualify::spawn_worker(state.clone());
+        agent::forecast::spawn_worker(state.clone());
+        agent::coaching::spawn_worker(state.clone());
+        agent::call_prep::spawn_worker(state.db.clone());
+        agent::win_backs::spawn_worker(state.clone());
+        agent::battlecards::spawn_worker(state.clone());
+        agent::expansions::spawn_worker(state.clone());
+        agent::referrals::spawn_worker(state.clone());
+        agent::churn::spawn_worker(state.clone());
+        agent::renewals::spawn_worker(state.clone());
+        agent::team_brief::spawn_worker(state.clone());
+        agent::feedback::spawn_worker(state.clone());
+        contests::spawn_worker(state.clone());
+        waterfall::spawn_worker(state.clone());
+        email_lookups::spawn_worker(state.clone());
+        outreach::spawn_worker(state.clone());
+        payments::spawn_worker(state.clone());
+        meetings::spawn_worker(state.clone());
+        ads::spawn_worker(state.clone());
+        sheets::spawn_worker(state.clone());
+        exports::spawn_worker(state.clone());
     }
-    agent::spawn_workers(state.clone());
-    mail::spawn_workers(state.clone());
-    deliverability::spawn_worker(state.clone());
-    directory_queue::spawn_worker(state.db.clone());
-    campaign_imports::spawn_worker(state.db.clone());
-    saved_searches::spawn_worker(state.clone());
-    hiring::spawn_worker(state.db.clone());
-    jobchanges::spawn_worker(state.clone());
-    tech::spawn_worker(state.db.clone());
-    score::spawn_worker(state.db.clone());
-    signals::spawn_worker(state.db.clone(), &cfg);
-    plays::spawn(state.clone());
-    agent::briefs::spawn_worker(state.db.clone());
-    agent::nudges::spawn_worker(state.clone());
-    agent::health::spawn_worker(state.clone());
-    agent::reviews::spawn_worker(state.clone());
-    agent::qualify::spawn_worker(state.clone());
-    agent::forecast::spawn_worker(state.clone());
-    agent::coaching::spawn_worker(state.clone());
-    agent::call_prep::spawn_worker(state.db.clone());
-    agent::win_backs::spawn_worker(state.clone());
-    agent::battlecards::spawn_worker(state.clone());
-    agent::expansions::spawn_worker(state.clone());
-    agent::referrals::spawn_worker(state.clone());
-    agent::churn::spawn_worker(state.clone());
-    agent::renewals::spawn_worker(state.clone());
-    agent::team_brief::spawn_worker(state.clone());
-    agent::feedback::spawn_worker(state.clone());
-    contests::spawn_worker(state.clone());
-    waterfall::spawn_worker(state.clone());
-    email_lookups::spawn_worker(state.clone());
-    outreach::spawn_worker(state.clone());
-    payments::spawn_worker(state.clone());
-    meetings::spawn_worker(state.clone());
-    ads::spawn_worker(state.clone());
-    sheets::spawn_worker(state.clone());
-    exports::spawn_worker(state.clone());
 
-    let app = Router::new()
+    let mut app = Router::new()
         .nest("/api", routes::router(&state))
         .layer(axum::middleware::from_fn(audit::keep_client_ip))
         .layer(TraceLayer::new_for_http())
-        .with_state(state);
+        .with_state(state.clone());
+    if managed {
+        app = app.layer(axum::middleware::from_fn_with_state(state, supabase::protect_test_api));
+    }
 
     let listener = tokio::net::TcpListener::bind(&cfg.bind_addr).await?;
     tracing::info!("listening on {}", cfg.bind_addr);

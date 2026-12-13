@@ -13,6 +13,7 @@ import { LeadsView } from "@/components/app/work/leads-view";
 import { AbTestCard } from "@/components/app/work/ab-test";
 import { MyCopyCard } from "@/components/app/work/my-copy";
 import { AdAudiencesCard } from "@/components/app/work/ad-audiences";
+import { OutreachHistory } from "@/components/app/work/outreach-history";
 import { ImportedSequence } from "@/components/app/work/imported-sequence";
 import { SendStateCard } from "@/components/app/work/send-state-card";
 import { type Kpi, KpiCard, replyRate } from "@/components/app/work/kpi-card";
@@ -129,6 +130,7 @@ export default function SegmentPage({ params }: PageProps<"/app/p/[projectId]/se
           <SendStateCard projectId={projectId} segmentId={segId} />
         )}
         {segment.sent > 0 && <Results segment={segment} />}
+        {process.env.NEXT_PUBLIC_SOURCE_URL && <OutreachHistory segmentId={segId} />}
         {segment.archived_at ? (
           <Card className="p-4 text-sm text-pretty text-muted-foreground">
             Archived and paused. Its leads, emails and results stay here. Unarchive it to find people, write emails or send again.

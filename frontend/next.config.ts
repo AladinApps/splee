@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   // Same-origin proxy so the session cookie set by the Rust API works without CORS.
   // MCP clients look for the OAuth metadata at the public origin's root, which the API serves under /api.
   async rewrites() {
+    if (process.env.VERCEL && !process.env.API_URL) return [];
     return [
       { source: "/api/:path*", destination: `${API_URL}/api/:path*` },
       // Email tracking's short links and pixel, on PUBLIC_URL and every tracking host CNAMEd to it. See backend/src/tracking.rs.
@@ -18,6 +19,10 @@ const nextConfig: NextConfig = {
   // A page that frames the consent page could trick someone into clicking Allow.
   async headers() {
     return [{ source: "/oauth/:path*", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] }];
+  },
+  async redirects() {
+    if (!process.env.NEXT_PUBLIC_SOURCE_URL) return [];
+    return [{ source: "/", destination: "/signin", permanent: false }];
   },
   images: {
     remotePatterns: [{ protocol: "https", hostname: "www.google.com", pathname: "/s2/favicons/**" }],

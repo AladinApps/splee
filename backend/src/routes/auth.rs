@@ -336,6 +336,25 @@ async fn login(State(state): State<AppState>, jar: CookieJar, Json(body): Json<L
     let email = body.email.trim();
     count_attempt(&state.db, email).await?;
     let invalid = || AppError::BadRequest("Invalid email or password".into());
+    if let Some(provider) = &state.cfg.supabase {
+        let session = provider.sign_in(email, &body.password).await?.ok_or_else(invalid)?;
+        let org_id: Option<Uuid> = sqlx::query_scalar(
+            "select m.org_id from users u join memberships m on m.user_id = u.id
+             where u.id = $1 and u.email = $2::citext and u.password_hash = $3 order by m.created_at limit 1",
+        )
+        .bind(session.user.id)
+        .bind(email)
+        .bind(NO_PASSWORD)
+        .fetch_optional(&state.db)
+        .await?;
+        let org_id = org_id.ok_or_else(invalid)?;
+        let ttl = chrono::Duration::seconds(session.expires_in.clamp(1, 3600));
+        let cookie = crate::auth::create_session_for(&state.db, session.user.id, org_id, state.cfg.secure_cookies(), ttl).await?;
+        crate::supabase::store_token(&state, cookie.value(), &session.access_token).await?;
+        clear_attempts(&state.db, email).await?;
+        audit::record_account(&state.db, session.user.id, "user.signed_in", json!({ "provider": "supabase" })).await;
+        return Ok((jar.add(cookie), Json(SignIn::Done(Box::new(me(&state, session.user.id, org_id).await?)))));
+    }
     let user: Option<(Uuid, String)> = sqlx::query_as("select id, password_hash from users where email = $1::citext")
         .bind(email)
         .fetch_optional(&state.db)

@@ -88,6 +88,7 @@ pub mod inbox;
 pub mod mailboxes;
 mod mailbox_oauth;
 mod passkeys;
+mod outreach_history;
 mod sso;
 mod tumblr;
 mod meta;
@@ -142,6 +143,7 @@ mod util_table;
 pub fn router(state: &AppState) -> Router<AppState> {
     Router::new()
         .merge(auth::router())
+        .merge(outreach_history::router())
         .merge(sso::router())
         .merge(passkeys::router())
         .merge(org::router())

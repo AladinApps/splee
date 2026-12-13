@@ -16,6 +16,8 @@ import type { SignIn } from "@/lib/types";
 
 // Signing in with Google or Microsoft comes back with #two_factor_token=… when two-factor is on. A fragment never reaches
 // a server or a Referer header, unlike a query.
+const sourceUrl = process.env.NEXT_PUBLIC_SOURCE_URL;
+
 const tokenInHash = () => new URLSearchParams(window.location.hash.slice(1)).get("two_factor_token");
 
 export function SigninForm({ next, ssoError, passwordReset }: { next: string | null; ssoError: string | null; passwordReset: boolean }) {
@@ -96,7 +98,7 @@ export function SigninForm({ next, ssoError, passwordReset }: { next: string | n
       });
   });
   useEffect(() => {
-    if (token) return;
+    if (sourceUrl || token) return;
     const controller = new AbortController();
     autofill.current = controller;
     offerInAutofill(controller.signal);
@@ -153,11 +155,11 @@ export function SigninForm({ next, ssoError, passwordReset }: { next: string | n
       )}
       {ssoError && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-danger">{ssoError}</p>}
       {passkeyError && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-pretty text-danger">{passkeyError}</p>}
-      <SsoButtons params={{ next }} />
+      {!sourceUrl && <SsoButtons params={{ next }} />}
       <form onSubmit={submit} className="mt-6 flex flex-col gap-4">
         <Field label="Email">
           {/* "webauthn" lets browsers offer passkeys among the suggestions, see the autofill effect above. */}
-          <Input type="email" autoComplete="username webauthn" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Input type="email" autoComplete={sourceUrl ? "username" : "username webauthn"} required value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         <Field label="Password" error={error}>
           <Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -165,13 +167,16 @@ export function SigninForm({ next, ssoError, passwordReset }: { next: string | n
         <Button type="submit" loading={loading} className="mt-2">
           Sign in
         </Button>
-        {passkeys && (
+        {!sourceUrl && passkeys && (
           <Button type="button" variant="outline" loading={passkeyLoading} onClick={() => void passkeyButton()}>
             <KeyRound className="size-4" aria-hidden />
             Sign in with a passkey
           </Button>
         )}
       </form>
+      {sourceUrl ? (
+        <p className="mt-4 text-center text-sm text-muted-foreground"><a className="underline" href={sourceUrl}>Quellcode (AGPL-3.0)</a></p>
+      ) : <>
       <p className="mt-4 text-center text-sm">
         <Link href="/forgot-password" className="text-muted-foreground hover:text-foreground hover:underline">
           Forgot your password?
@@ -183,6 +188,7 @@ export function SigninForm({ next, ssoError, passwordReset }: { next: string | n
           Create an account
         </Link>
       </p>
+      </>}
     </Card>
   );
 }

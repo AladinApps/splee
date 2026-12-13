@@ -6,6 +6,7 @@ const EXAMPLE_APP_SECRET: &str = "dev-only-change-me-0123456789abcdef";
 #[derive(Clone, Debug)]
 pub struct Config {
     pub database_url: String,
+    pub supabase: Option<crate::supabase::Supabase>,
     pub app_secret: String,
     /// Where the Next.js app is served. Used for links in emails (unsubscribe, invites).
     pub public_url: String,
@@ -146,18 +147,24 @@ impl Config {
         let public_url = env::var("PUBLIC_URL").unwrap_or_else(|_| "http://localhost:3333".into());
         let graph_api_url = env::var("GRAPH_API_URL").ok().map(|v| v.trim().trim_end_matches('/').to_string()).filter(|v| !v.is_empty());
         let graph_api_url = graph_api_url.unwrap_or_else(|| crate::meta::API.into());
+        let managed = env::var("SPLEE_MANAGED_TEST").as_deref() == Ok("true");
+        let supabase = if managed { Some(crate::supabase::Supabase::from_env()?) } else { None };
         let cfg = Self {
             database_url: env::var("DATABASE_URL")?,
+            supabase,
             app_secret: env::var("APP_SECRET")?,
             unsubscribe_url: env::var("UNSUBSCRIBE_URL").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| public_url.clone()),
             public_url,
-            bind_addr: env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8787".into()),
+            bind_addr: env::var("BIND_ADDR").unwrap_or_else(|_| {
+                if managed { format!("0.0.0.0:{}", env::var("PORT").unwrap_or_else(|_| "8080".into())) }
+                else { "127.0.0.1:8787".into() }
+            }),
             agent_model: env::var("AGENT_MODEL").unwrap_or_else(|_| "claude-sonnet-5-5".into()),
             agent_concurrency: env::var("AGENT_CONCURRENCY").ok().and_then(|v| v.parse().ok()).unwrap_or(2),
-            sending_enabled: env::var("SENDING_ENABLED").map(|v| v != "false").unwrap_or(true),
+            sending_enabled: !managed && env::var("SENDING_ENABLED").map(|v| v != "false").unwrap_or(true),
             bird_bin: env::var("BIRD_BIN").ok().filter(|v| !v.is_empty()),
-            open_signup: env::var("OPEN_SIGNUP").map(|v| v != "false").unwrap_or(true),
-            public_agent: env::var("PUBLIC_AGENT").map(|v| v != "false").unwrap_or(true),
+            open_signup: !managed && env::var("OPEN_SIGNUP").map(|v| v != "false").unwrap_or(true),
+            public_agent: !managed && env::var("PUBLIC_AGENT").map(|v| v != "false").unwrap_or(true),
             porkbun_api_url: env::var("PORKBUN_API_URL").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| crate::porkbun::API_URL.into()),
             twilio_api_url: env::var("TWILIO_API_URL").unwrap_or_default().trim().trim_end_matches('/').to_string(),
             bots_api_url: env::var("BOTS_API_URL").unwrap_or_default().trim().trim_end_matches('/').to_string(),
@@ -236,6 +243,7 @@ impl Config {
     #[cfg(test)]
     pub fn test() -> Self {
         Self {
+            supabase: None,
             database_url: String::new(),
             app_secret: "test-secret".into(),
             public_url: String::new(),

@@ -56,12 +56,18 @@ pub async fn reset_password(db: &PgPool, email: &str) -> anyhow::Result<Option<S
 /// Creates a session row and returns the cookie to set on the response.
 /// `secure` comes from Config::secure_cookies, so the cookie is HTTPS-only wherever the app is served over HTTPS.
 pub async fn create_session(db: impl sqlx::PgExecutor<'_>, user_id: Uuid, org_id: Uuid, secure: bool) -> AppResult<Cookie<'static>> {
+    create_session_for(db, user_id, org_id, secure, Duration::days(SESSION_DAYS)).await
+}
+
+pub async fn create_session_for(
+    db: impl sqlx::PgExecutor<'_>, user_id: Uuid, org_id: Uuid, secure: bool, lifetime: Duration,
+) -> AppResult<Cookie<'static>> {
     let token = random_token();
     sqlx::query("insert into sessions (token_hash, user_id, org_id, expires_at) values ($1, $2, $3, $4)")
         .bind(sha256_hex(&token))
         .bind(user_id)
         .bind(org_id)
-        .bind(Utc::now() + Duration::days(SESSION_DAYS))
+        .bind(Utc::now() + lifetime)
         .execute(db)
         .await?;
     Ok(Cookie::build((SESSION_COOKIE, token))
@@ -69,7 +75,7 @@ pub async fn create_session(db: impl sqlx::PgExecutor<'_>, user_id: Uuid, org_id
         .http_only(true)
         .same_site(SameSite::Lax)
         .secure(secure)
-        .max_age(time_days(SESSION_DAYS))
+        .max_age(time::Duration::seconds(lifetime.num_seconds()))
         .build())
 }
 

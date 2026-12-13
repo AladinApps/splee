@@ -1,0 +1,17 @@
+FROM rust:1-bookworm AS build
+WORKDIR /app
+COPY Cargo.toml Cargo.lock ./
+COPY vendor ./vendor
+COPY migrations ./migrations
+COPY src ./src
+ENV CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols CARGO_PROFILE_RELEASE_OPT_LEVEL=1
+RUN cargo build --locked --release --bin splee
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=build /app/target/release/splee /usr/local/bin/splee
+COPY certs/supabase-root-2021.crt /usr/local/share/supabase-root-2021.crt
+ENV SPLEE_MANAGED_TEST=true PGSSLROOTCERT=/usr/local/share/supabase-root-2021.crt
+EXPOSE 8080
+USER 10001
+ENTRYPOINT ["/usr/local/bin/splee"]

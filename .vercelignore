@@ -1,0 +1,10 @@
+.git
+.vercel
+.env*
+frontend/.env*
+frontend/.next
+frontend/node_modules
+backend/.env*
+backend/target
+supabase/.temp
+pnpm-store
